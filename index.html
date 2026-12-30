@@ -275,7 +275,7 @@
         <a class="btn" href="#about">About me</a>
       </div>
       <div class="hero-stats">
-        <div class="hstat"><div class="num">13</div><div class="lbl">Projects in this portfolio</div></div>
+        <div class="hstat"><div class="num">3</div><div class="lbl">Focus projects, depth over count</div></div>
       </div>
       <p class="lede" style="font-size:.92rem;margin:18px 0 0">Projects built with AI assistance, tested and iterated by me. Each card states its limits honestly.</p>
     </div>
@@ -295,21 +295,53 @@
     <span class="pill">OpenCV</span>
     <span class="pill">NumPy</span>
     <span class="pill">SGP4</span>
-    <span class="pill">CAD</span>
+    <span class="pill hot">Fusion 360 CAD</span><span class="pill hot">3D printing</span>
     <span class="pill">Object oriented programming</span>
-    <span class="pill">OpenAI Academy AI Foundations badge</span>
-    <span class="pill">Anthropic Claude Academy AI Fluency badge</span>
+    <span class="pill">OpenAI Academy AI Foundations completion badge (badge, not a certification)</span>
+    <span class="pill">Anthropic Claude Academy AI Fluency completion badge (badge, not a certification)</span>
   </div>
 </div>
 
 <main class="wrap">
 
+
+  <section class="block" id="focus-three" style="padding-top:26px">
+    <div class="sec-head"><div><div class="sec-index">FOCUS THREE</div><h2 class="sec-title">Focus Three</h2><p class="sec-sub">Depth over count. These three projects get my time, testing, and iteration. Everything below is frozen archive work.</p></div></div>
+    <div class="grid">
+      <article class="card" style="border:2px solid #f5c518">
+        <div class="cat">Focus 1, Sports Analytics</div><h3>Pitch Replay Stats</h3>
+        <p><b>Why:</b> I wanted the real analytics professional teams get, for me and my teammates, so we can all improve individual and team stats.</p>
+        <p><b>How:</b> Python and OpenCV detect players in match video, landmark calibration and camera motion compensation map them to a 2D pitch, then heatmaps, space control, pass and possession estimates.</p>
+        <p><b>Honest limits:</b> v57 metrics are synthetic tested only until I verify them on my own real match footage. One pre-existing direction reversal demo test fails, 563 observed vs 573 expected, flagged not hidden.</p>
+        <p><b>Latest update:</b> Dec 30, 2026 renovation, focus project, real footage test is next.</p>
+        <p><a class="btn primary small" href="#sports">Open demo below</a> <a class="btn small" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/pitch-replay-stats">Source code</a></p>
+      </article>
+      <article class="card" style="border:2px solid #f5c518">
+        <div class="cat">Focus 2, Aerospace</div><h3>Satellite Tracker</h3>
+        <p><b>Why:</b> I wanted to know when the space station and weather satellites pass over my house, and learn orbital mechanics by building it.</p>
+        <p><b>How:</b> Live CelesTrak orbital data propagated with SGP4 to predict passes, azimuth, elevation, visibility windows, and Doppler shift for Chantilly, Virginia.</p>
+        <p><b>Honest limits:</b> Portfolio demo is static, live positions are in the downloadable Python version. Stale orbital data is labeled honestly, never shown as live.</p>
+        <p><b>Latest update:</b> Dec 30, 2026 renovation, focus project, pass prediction and error handling.</p>
+        <p><a class="btn primary small" href="#aerospace">Open demo below</a> <a class="btn small" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/satellite-tracker">Source code</a></p>
+      </article>
+      <article class="card" id="tiltrotor" style="border:2px solid #f5c518">
+        <div class="cat">Focus 3, CAD and 3D Printing</div><h3>Fixed Wing VTOL Tiltrotor</h3>
+        <p><b>Why:</b> I want an aircraft I designed myself that takes off vertically, then flies efficiently on a wing like an airplane.</p>
+        <p><b>How:</b> 3 motor tiltrotor designed in Fusion 360 to print from PLA Tough+ on a Bambu A1. Two front motors tilt from vertical through 45 degrees to 90 degrees forward, the wing takes over in cruise, and the rear lift motor shuts down. Then assemble, wire, and test.</p>
+        <p><b>Honest limits:</b> Design, assembly, and testing still in progress. Nothing printed, bought, assembled, or flown is claimed yet, and it is not flight ready.</p>
+        <p><b>Latest update:</b> Dec 30, 2026, concept locked as 3 motor tiltrotor, Fusion 360 design in progress.</p>
+        <p><span class="badge">Build in progress</span></p>
+      </article>
+    </div>
+    <p class="lede" style="font-size:.92rem">Skills in focus: Fusion 360 CAD, 3D printing, Python, OpenCV, SGP4. Completion badges: OpenAI Academy AI Foundations badge and Anthropic Claude Academy AI Fluency badge. These are badges, not certifications. Projects built with AI assistance, tested and iterated by me.</p>
+  </section>
+
   <section class="block" id="projects">
     <div class="sec-head">
       <div>
         <div class="sec-index">PROJECTS</div>
-        <h2 class="sec-title">Projects</h2>
-        <p class="sec-sub">Thirteen projects, each built to solve a specific problem. Pitch Replay is still in active development. The newest sports and accessibility tools passed synthetic tests and are now being checked on real video and webcam input, and each card says where it stands. Several projects include a small live demo right on this page, simplified versions of the full Python apps. Use the filters to jump between Aerospace Projects, Sports Analytics, and Accessibility and Daily Tools.</p>
+        <h2 class="sec-title">More Projects</h2>
+        <p class="sec-sub">Frozen archive projects below, kept for reference. One Latest update line each, full history collapsed.</p>
       </div>
     </div>
     <div class="filters" role="group" aria-label="Filter projects">
@@ -5200,7 +5232,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 </section>
 <section id="downloads" style="max-width:1100px;margin:40px auto;padding:24px">
 <h2 class="sec-title">Download the project files</h2>
-<p>Download the project source files in one zip, or open each project folder to view the source code.</p>
+<p>Download the listed project source files, or open each project folder. Note: the zip is a whole repository archive and still contains unlisted archived folders until repo cleanup is completed, so use the listed links for presented projects.</p>
 <p><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/archive/refs/heads/main.zip" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#f5c518;color:#111;font-weight:800;text-decoration:none">Download all project files (.zip)</a></p>
 <ul>
 <li><a href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/pitch-replay-stats">Pitch Replay Stats source code</a></li>
