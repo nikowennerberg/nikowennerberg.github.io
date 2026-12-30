@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 58
+VERSION = 59
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -137,6 +137,98 @@ def detect_ball(frame, prev_gray=None, predicted=None, debug=False):
     threshold = 1.1 if predicted is not None else 3.6
     return best[1] if best and best[0] > threshold else None
 
+
+def detect_ball_candidates(frame, prev_gray=None):
+    """Relaxed ball candidates for temporal linking (v59).
+
+    On real Veo footage the ball is light grey, not white: only its
+    top half passes a bright threshold, so the strict detector above
+    sees a wide, half height blob and rejects it. These candidates
+    use a lower brightness floor and accept that shape, but require
+    an almost all grass surround, which socks, shoes, and line
+    fragments rarely have. Single candidates are not trusted: the
+    linker below only keeps candidates that form a smooth path.
+    Coordinates are in the frame passed in, so call this at native
+    or near native resolution, not the 960 px processing width.
+    """
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, np.array([0, 0, 125]), np.array([180, 90, 255]))
+    green = cv2.inRange(hsv, np.array([32, 35, 25]), np.array([95, 255, 255]))
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    motion = cv2.absdiff(gray, prev_gray) if prev_gray is not None else None
+    scale = frame.shape[1] / 1920.0
+    out = []
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in contours:
+        area = cv2.contourArea(c)
+        x, y, w, h = cv2.boundingRect(c)
+        if not (8 * scale ** 2 <= area <= 220 * scale ** 2
+                and 4 * scale <= w <= 24 * scale and 3 * scale <= h <= 24 * scale):
+            continue
+        if w < h * 0.8:  # socks and legs are tall, the ball blob is not
+            continue
+        aspect = w / max(h, 1)
+        if aspect > 2.4:
+            continue
+        extent = area / max(1, w * h)
+        if extent < 0.30:
+            continue
+        pad = max(6, int(10 * scale), w)
+        surround = green[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
+        green_frac = float((surround > 0).mean()) if surround.size else 0
+        if green_frac < 0.80:
+            continue
+        score = extent * 2 + green_frac * 2 - abs(1 - aspect)
+        if motion is not None:
+            patch = motion[y:y + h, x:x + w]
+            if patch.size and float(patch.mean()) > 10:
+                score += 1.2
+        out.append({"pos": [x + w / 2, y + h / 2], "score": round(float(score), 3)})
+    out.sort(key=lambda c: -c["score"])
+    return out[:8]
+
+
+def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
+    """Pick one smooth ball path through per frame candidates.
+
+    Candidates are nodes; an edge links candidates up to three
+    sampled frames apart when the implied speed is plausible, so a
+    brief occlusion does not break the path. The best path by total
+    candidate score minus jump cost wins, and paths with fewer than
+    three candidates are dropped, so a single sock or line fragment
+    never becomes the ball. Returns a list the same length as the
+    input with [x, y] or None per frame. Gaps in the path stay None:
+    no position is invented for a frame with no candidate.
+    """
+    n = len(candidates_per_frame)
+    chosen = [None] * n
+    nodes = [(i, c) for i, cands in enumerate(candidates_per_frame)
+              for c in cands]
+    if not nodes:
+        return chosen
+    best = [c["score"] - 2.4 for _, c in nodes]
+    parent = [None] * len(nodes)
+    for j, (fj, cj) in enumerate(nodes):
+        for i, (fi, ci) in enumerate(nodes[:j]):
+            gap = fj - fi
+            if gap <= 0 or gap > 3:
+                continue
+            dist = math.dist(cj["pos"], ci["pos"])
+            if dist > max_jump_px * gap:
+                continue
+            val = best[i] + cj["score"] - 2.4 - dist / 150.0 - 0.2 * (gap - 1)
+            if val > best[j]:
+                best[j] = val; parent[j] = i
+    end = max(range(len(nodes)), key=lambda k: best[k])
+    path = []
+    while end is not None:
+        path.append(end); end = parent[end]
+    if len(path) < 3:
+        return chosen
+    for k in path:
+        frame_i, cand = nodes[k]
+        chosen[frame_i] = list(cand["pos"])
+    return chosen
 
 def transform_point(point, homography):
     """Apply a 3x3 homography to one [x, y] point, or return it as is."""
@@ -10872,6 +10964,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     cap = cv2.VideoCapture(str(path))
     tracks, active, frames_out, next_id = [], [], [], 1
     prev_gray = None; prev_gray_ball = None; prev_cam_h = None; current_cam_h = None
+    ball_candidates = []; frame_homographies = []; prev_gray_native = None
     prev_kp = None; prev_desc = None
     frame_no = sampled = 0
     expected = max(1, total // step)
@@ -10889,6 +10982,18 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         if not ok:
             break
         frame = resized(raw); sampled += 1
+        # Ball candidates at near native resolution: at 960 px the
+        # ball is about 4 px wide and vanishes. Linked after the loop.
+        native = raw
+        if raw.shape[1] > 1600:
+            native = cv2.resize(raw, (1600, int(raw.shape[0] * 1600 / raw.shape[1])),
+                                interpolation=cv2.INTER_AREA)
+        cand_scale = width / max(native.shape[1], 1)
+        ball_candidates.append([
+            {"pos": [c["pos"][0] * cand_scale, c["pos"][1] * cand_scale],
+             "score": c["score"]}
+            for c in detect_ball_candidates(native, prev_gray_native)])
+        prev_gray_native = cv2.cvtColor(native, cv2.COLOR_BGR2GRAY)
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
         # Update calibration for camera pan and zoom.
         cam_updated = False
@@ -11159,6 +11264,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                 ball = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
             else:
                 ball_px = None
+        frame_homographies.append(current_homography.copy())
         frames_out.append({"t": t, "players": frame_players, "ball": ball,
                            "ball_px": [round(float(ball_px[0]), 1), round(float(ball_px[1]), 1)] if ball_px else None,
                            "cam_h": [[round(float(v), 6) for v in row] for row in current_cam_h] if current_cam_h is not None else None})
@@ -11170,6 +11276,18 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     cap.release()
     if progress:
         progress(100, sampled, expected, 0)
+    # Fill ball positions the strict per frame detector missed with
+    # the temporally linked candidate path, where it maps on pitch.
+    linked_ball = link_ball_candidates(ball_candidates)
+    for fr, cand_px, frame_h in zip(frames_out, linked_ball, frame_homographies):
+        if cand_px is None or fr.get("ball"):
+            continue
+        mapped = cv2.perspectiveTransform(
+            np.array([[cand_px]], dtype=np.float32), frame_h)[0][0]
+        if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
+            fr["ball"] = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
+            fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
+            ball_found_frames += 1
     tracks = merge_overlapping_tracks(stitch_tracks(tracks))
     tracks = stitch_tracks(tracks)
     tracks, frames_out = clean_and_smooth_tracks(tracks, frames_out)
