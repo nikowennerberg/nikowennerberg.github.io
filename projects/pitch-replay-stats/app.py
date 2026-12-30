@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 57
+VERSION = 58
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -9875,6 +9875,464 @@ def possession_estimate_margin_audit(
     }
 
 
+def replay_interpolation_audit(
+        frames, interpolate_max_gap_s=2.0,
+        full_alpha_max_gap_s=0.45, hold_s=0.6):
+    """Audit how much of the 2D replay is interpolated (v58).
+
+    The 2D replay draws a continuous dot for every
+    track, but stored appearances are only samples.
+    Between two stored appearances of the same track
+    the replay invents the in between positions on a
+    straight line when the gap is at most 2 seconds,
+    at full opacity when the gap is at most 0.45
+    seconds and fading in the middle of the gap when
+    it is longer. Across a gap longer than 2 seconds
+    it does not interpolate: the dot holds and fades
+    for 0.6 seconds after the earlier appearance and
+    for 0.6 seconds before the later one, and is
+    absent in between. It also holds and fades each
+    dot for up to 0.6 seconds before its first and
+    after its last stored point. Nothing in the
+    result reported how much replay time sits on
+    those invented straight lines, how much of it is
+    in faded long gaps, how far the invented line
+    travels, or how much time dots spend held at an
+    old or future position. The player track audit
+    (v45) reports segments and missing sampled frames
+    inside a track span, and the frame sampling audit
+    reports the stored frame cadence, but neither
+    grades what the replay draws between appearances.
+
+    A usable frame is a dict whose players value is a
+    list or tuple and whose t value is a usable
+    number, and a player entry counts when it is a
+    dict with a usable track id and a usable position,
+    the same entry rule as the possession estimate
+    margin audit. A duplicate track id in one frame
+    adds an entry but not an appearance, so the first
+    stored entry for a track is the one the gap reads.
+    For each track, consecutive appearances in stored
+    order form an appearance pair. A pair with a
+    nonpositive time step is counted on its own and
+    gets no gap class, because a backwards or
+    duplicate timestamp cannot price a gap, even
+    though the replay sorts track points by time and
+    so hides that disorder. A positive pair is a
+    short gap pair when its gap is at most 0.45
+    seconds, exactly 0.45 counts, a faded interpolated
+    pair when the gap is more than 0.45 and at most
+    2 seconds, exactly 2 counts, and a too long pair
+    when the gap is more than 2 seconds. Interpolated
+    pairs are the short and faded pairs together.
+    Track seconds sum gap lengths over pairs, so two
+    tracks interpolated over the same second count
+    twice, which is the right unit for how many dots
+    are invented at once. The straight line distance
+    of an interpolated pair is the distance between
+    its stored endpoints, the path the replay draws.
+    Inside a too long gap, hold seconds are the part
+    covered by the 0.6 second hold at each end and
+    absent seconds are the rest. Endpoint hold
+    seconds estimate the before first and after last
+    holds per track, clipped by the earliest and
+    latest usable stored frame times, so a track
+    present at both clip ends earns no endpoint hold.
+
+    Limits, stated plainly. An interpolated position
+    does not prove the dot is in the wrong place: a
+    player running in a straight line at a steady
+    pace is drawn almost exactly right, and at a
+    short gap the invented stretch is brief. The risk
+    grows with gap length and endpoint distance,
+    because a player who turns, stops, or checks back
+    inside a faded gap is drawn gliding through where
+    they never were, possibly through an opponent or
+    across a line they never crossed. No faded pair
+    does not prove the replay is true either, because
+    the stored appearances themselves are after
+    stitching, merging, cleaning, and smoothing, so a
+    calibration shift, an identity swap, or smoothing
+    can put every stored point in the wrong place
+    with no gap to flag, and even short gap pairs are
+    invented between samples. The fade is a visual
+    cue, not data: a faded dot is still drawn on the
+    same straight line. This audit works at gap
+    level over stored frames, not over rendered replay
+    frames, whose timeline step is quantised, and the
+    replay reads track points while this audit reads
+    stored frame appearances, so the two can differ
+    when cleaning has moved a position between the
+    two views. Endpoint hold seconds are an estimate
+    clipped by stored frame times, not a count of
+    rendered held dots. A too long gap is the honest
+    case in the middle, where the dot disappears, but
+    the holds at its ends still show an old position
+    after the player has left it and a future position
+    before they reach it. The audit deletes and
+    repairs nothing: the replay still interpolates
+    gaps up to 2 seconds and holds dots exactly as
+    before. With no positive gap pair the gap shares
+    and gap stats are unavailable, not zero, and with
+    no usable frame the clip bounds are unavailable.
+    Fewer than 30 usable frames is flagged small
+    sample, and neighbouring pairs of one track are
+    not independent observations. Bad input never
+    raises: anything that is not a list or tuple of
+    frames is treated as no frames, and unusable gap
+    or hold values fall back to their defaults.
+    Synthetic tests only so far; no real footage
+    result is claimed for v58.
+    """
+    def usable_number(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    def usable_point(value):
+        return (isinstance(value, (list, tuple))
+                and len(value) >= 2
+                and usable_number(value[0])
+                and usable_number(value[1]))
+
+    def usable_track_id(value):
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        return isinstance(value, str) and bool(value.strip())
+
+    if not (usable_number(interpolate_max_gap_s)
+            and 0 < interpolate_max_gap_s <= 60):
+        interpolate_max_gap_s = 2.0
+    interpolate_max_gap_s = float(interpolate_max_gap_s)
+    if not (usable_number(full_alpha_max_gap_s)
+            and 0 <= full_alpha_max_gap_s
+            < interpolate_max_gap_s):
+        full_alpha_max_gap_s = (
+            0.45 if 0.45 < interpolate_max_gap_s
+            else interpolate_max_gap_s / 2)
+    full_alpha_max_gap_s = float(full_alpha_max_gap_s)
+    if not (usable_number(hold_s) and 0 <= hold_s <= 60):
+        hold_s = 0.6
+    hold_s = float(hold_s)
+
+    frame_list = (frames if isinstance(frames, (list, tuple))
+                  else [])
+    usable_frames = 0
+    unusable_frames_excluded = 0
+    frames_bad_players = 0
+    frames_bad_time = 0
+    player_entries = 0
+    invalid_track_entries = 0
+    invalid_position_entries = 0
+    unknown_team_entries = 0
+    duplicate_track_entries = 0
+    frames_with_duplicate_track = 0
+    appearances = 0
+    usable_times = []
+    appearances_by_track = {}
+
+    for frame in frame_list:
+        if not isinstance(frame, dict):
+            unusable_frames_excluded += 1
+            continue
+        players = frame.get("players")
+        if not isinstance(players, (list, tuple)):
+            unusable_frames_excluded += 1
+            frames_bad_players += 1
+            continue
+        if not usable_number(frame.get("t")):
+            unusable_frames_excluded += 1
+            frames_bad_time += 1
+            continue
+        usable_frames += 1
+        t = float(frame["t"])
+        usable_times.append(t)
+        seen_in_frame = set()
+        frame_has_duplicate = False
+        for entry in players:
+            if (not isinstance(entry, dict)
+                    or not usable_track_id(entry.get("track"))):
+                invalid_track_entries += 1
+                continue
+            if not usable_point(entry.get("pos")):
+                invalid_position_entries += 1
+                continue
+            player_entries += 1
+            team = entry.get("team")
+            if not (isinstance(team, int)
+                    and not isinstance(team, bool)
+                    and team in (0, 1)):
+                unknown_team_entries += 1
+            track_id = entry["track"]
+            if track_id in seen_in_frame:
+                duplicate_track_entries += 1
+                frame_has_duplicate = True
+                continue
+            seen_in_frame.add(track_id)
+            appearances += 1
+            appearances_by_track.setdefault(
+                track_id, []).append(
+                    (t, float(entry["pos"][0]),
+                     float(entry["pos"][1])))
+        if frame_has_duplicate:
+            frames_with_duplicate_track += 1
+
+    appearance_pairs = 0
+    positive_gap_pairs = 0
+    pairs_nonpositive_dt = 0
+    short_gap_pairs = 0
+    faded_interpolated_pairs = 0
+    too_long_pairs = 0
+    gaps = []
+    interpolated_gaps = []
+    interpolated_distances = []
+    positive_pair_seconds = 0.0
+    interpolated_track_seconds = 0.0
+    faded_track_seconds = 0.0
+    too_long_gap_seconds = 0.0
+    hold_seconds_within_long_gaps = 0.0
+    absent_seconds_within_long_gaps = 0.0
+    interpolated_distance = 0.0
+    faded_distance = 0.0
+    tracks_with_interpolated_pair = 0
+    tracks_with_faded_pair = 0
+    tracks_with_too_long_pair = 0
+    max_faded_pairs_per_track = None
+    max_interpolated_seconds_per_track = None
+    single_appearance_tracks = 0
+    tracks_with_pre_hold = 0
+    tracks_with_post_hold = 0
+    endpoint_hold_track_seconds = 0.0
+    clip_start = min(usable_times) if usable_times else None
+    clip_end = max(usable_times) if usable_times else None
+
+    for track_appearances in appearances_by_track.values():
+        if len(track_appearances) == 1:
+            single_appearance_tracks += 1
+        track_faded = 0
+        track_too_long = 0
+        track_interpolated_seconds = 0.0
+        for (t0, x0, y0), (t1, x1, y1) in zip(
+                track_appearances, track_appearances[1:]):
+            appearance_pairs += 1
+            dt = t1 - t0
+            if dt <= 0:
+                pairs_nonpositive_dt += 1
+                continue
+            positive_gap_pairs += 1
+            gaps.append(dt)
+            positive_pair_seconds += dt
+            if dt > interpolate_max_gap_s:
+                too_long_pairs += 1
+                track_too_long += 1
+                too_long_gap_seconds += dt
+                covered = min(dt, 2 * hold_s)
+                hold_seconds_within_long_gaps += covered
+                absent_seconds_within_long_gaps += dt - covered
+                continue
+            distance = math.hypot(x1 - x0, y1 - y0)
+            interpolated_gaps.append(dt)
+            interpolated_distances.append(distance)
+            interpolated_track_seconds += dt
+            track_interpolated_seconds += dt
+            interpolated_distance += distance
+            if dt <= full_alpha_max_gap_s:
+                short_gap_pairs += 1
+            else:
+                faded_interpolated_pairs += 1
+                track_faded += 1
+                faded_track_seconds += dt
+                faded_distance += distance
+        if track_interpolated_seconds > 0:
+            tracks_with_interpolated_pair += 1
+        if track_faded:
+            tracks_with_faded_pair += 1
+        if track_too_long:
+            tracks_with_too_long_pair += 1
+        if max_faded_pairs_per_track is None:
+            max_faded_pairs_per_track = track_faded
+            max_interpolated_seconds_per_track = (
+                track_interpolated_seconds)
+        else:
+            max_faded_pairs_per_track = max(
+                max_faded_pairs_per_track, track_faded)
+            max_interpolated_seconds_per_track = max(
+                max_interpolated_seconds_per_track,
+                track_interpolated_seconds)
+        if clip_start is not None:
+            times = [row[0] for row in track_appearances]
+            pre_hold = min(
+                hold_s, max(0.0, min(times) - clip_start))
+            post_hold = min(
+                hold_s, max(0.0, clip_end - max(times)))
+            if pre_hold > 0:
+                tracks_with_pre_hold += 1
+            if post_hold > 0:
+                tracks_with_post_hold += 1
+            endpoint_hold_track_seconds += pre_hold + post_hold
+
+    def median(values):
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return ordered[middle]
+        return (ordered[middle - 1] + ordered[middle]) / 2
+
+    def rounded(value, places=2):
+        if value is None:
+            return None
+        result = round(value, places)
+        return 0.0 if result == 0 else result
+
+    def share_pct(part, total):
+        if not total:
+            return None
+        return rounded(100 * part / total, 1)
+
+    def mean_of(values):
+        if not values:
+            return None
+        return rounded(sum(values) / len(values))
+
+    interpolated_pairs = (
+        short_gap_pairs + faded_interpolated_pairs)
+    return {
+        "interpolate_max_gap_s": interpolate_max_gap_s,
+        "full_alpha_max_gap_s": full_alpha_max_gap_s,
+        "hold_s": hold_s,
+        "frames_total": len(frame_list),
+        "usable_frames": usable_frames,
+        "unusable_frames_excluded":
+            unusable_frames_excluded,
+        "frames_bad_players": frames_bad_players,
+        "frames_bad_time": frames_bad_time,
+        "player_entries": player_entries,
+        "invalid_track_entries": invalid_track_entries,
+        "invalid_position_entries":
+            invalid_position_entries,
+        "unknown_team_entries": unknown_team_entries,
+        "duplicate_track_entries": duplicate_track_entries,
+        "frames_with_duplicate_track":
+            frames_with_duplicate_track,
+        "appearances": appearances,
+        "distinct_tracks": len(appearances_by_track),
+        "single_appearance_tracks":
+            single_appearance_tracks,
+        "appearance_pairs": appearance_pairs,
+        "positive_gap_pairs": positive_gap_pairs,
+        "pairs_nonpositive_dt": pairs_nonpositive_dt,
+        "short_gap_pairs": short_gap_pairs,
+        "faded_interpolated_pairs":
+            faded_interpolated_pairs,
+        "interpolated_pairs": interpolated_pairs,
+        "too_long_pairs": too_long_pairs,
+        "interpolated_share_of_pairs_pct": share_pct(
+            interpolated_pairs, positive_gap_pairs),
+        "faded_share_of_pairs_pct": share_pct(
+            faded_interpolated_pairs, positive_gap_pairs),
+        "too_long_share_of_pairs_pct": share_pct(
+            too_long_pairs, positive_gap_pairs),
+        "positive_pair_seconds": rounded(
+            positive_pair_seconds),
+        "interpolated_track_seconds": rounded(
+            interpolated_track_seconds),
+        "faded_track_seconds": rounded(faded_track_seconds),
+        "too_long_gap_seconds": rounded(
+            too_long_gap_seconds),
+        "interpolated_share_of_pair_seconds_pct":
+            share_pct(interpolated_track_seconds,
+                      positive_pair_seconds),
+        "faded_share_of_pair_seconds_pct": share_pct(
+            faded_track_seconds, positive_pair_seconds),
+        "too_long_share_of_pair_seconds_pct": share_pct(
+            too_long_gap_seconds, positive_pair_seconds),
+        "hold_seconds_within_long_gaps": rounded(
+            hold_seconds_within_long_gaps),
+        "absent_seconds_within_long_gaps": rounded(
+            absent_seconds_within_long_gaps),
+        "median_gap_s": rounded(median(gaps)),
+        "mean_gap_s": mean_of(gaps),
+        "max_gap_s": rounded(max(gaps)) if gaps else None,
+        "median_interpolated_gap_s": rounded(
+            median(interpolated_gaps)),
+        "mean_interpolated_gap_s": mean_of(
+            interpolated_gaps),
+        "max_interpolated_gap_s": (
+            rounded(max(interpolated_gaps))
+            if interpolated_gaps else None),
+        "interpolated_straight_line_distance_m": rounded(
+            interpolated_distance),
+        "faded_straight_line_distance_m": rounded(
+            faded_distance),
+        "mean_interpolated_step_distance_m": mean_of(
+            interpolated_distances),
+        "max_interpolated_step_distance_m": (
+            rounded(max(interpolated_distances))
+            if interpolated_distances else None),
+        "tracks_with_interpolated_pair":
+            tracks_with_interpolated_pair,
+        "tracks_with_faded_pair": tracks_with_faded_pair,
+        "tracks_with_too_long_pair":
+            tracks_with_too_long_pair,
+        "max_faded_pairs_per_track": (
+            max_faded_pairs_per_track),
+        "max_interpolated_seconds_per_track": rounded(
+            max_interpolated_seconds_per_track),
+        "clip_start_s": rounded(clip_start),
+        "clip_end_s": rounded(clip_end),
+        "tracks_with_pre_hold": tracks_with_pre_hold,
+        "tracks_with_post_hold": tracks_with_post_hold,
+        "endpoint_hold_track_seconds": rounded(
+            endpoint_hold_track_seconds),
+        "small_sample": usable_frames < 30,
+        "note": ("Replay interpolation audit over usable "
+                 "stored frames in stored order: "
+                 "consecutive appearances of one track "
+                 "form a pair, a gap of at most 0.45 s "
+                 "is a short gap pair drawn at full "
+                 "opacity, a gap over 0.45 s and at "
+                 "most 2 s is a faded interpolated "
+                 "pair drawn on a straight line with "
+                 "the dot fading mid gap, exactly 2 s "
+                 "counts, and a gap over 2 s is not "
+                 "interpolated, the dot holding and "
+                 "fading 0.6 s at each end and absent "
+                 "in between. Track seconds sum gaps "
+                 "over tracks, so two dots invented "
+                 "over the same second count twice. "
+                 "An interpolated position does not "
+                 "prove the dot is in the wrong place, "
+                 "because a straight steady run is "
+                 "drawn almost exactly right, but a "
+                 "player who turns or stops inside a "
+                 "faded gap is drawn gliding through "
+                 "where they never were. No faded pair "
+                 "does not prove the replay is true, "
+                 "because stored appearances are after "
+                 "stitching, merging, cleaning, and "
+                 "smoothing and even short gap pairs "
+                 "are invented between samples. The "
+                 "fade is a visual cue, not data. This "
+                 "audit works at gap level over stored "
+                 "frames, not over rendered replay "
+                 "frames, and endpoint hold seconds "
+                 "are an estimate clipped by the "
+                 "earliest and latest usable stored "
+                 "frame times. Nonpositive time step "
+                 "pairs are counted and get no gap "
+                 "class. The audit deletes and repairs "
+                 "nothing: the replay still "
+                 "interpolates gaps up to 2 s and "
+                 "holds dots exactly as before. "
+                 "Under 30 usable frames is flagged "
+                 "small sample."),
+    }
+
+
 def library_summary(results):
     """Cross game summary over saved analyses, oldest first (v13).
 
@@ -10151,7 +10609,23 @@ def clean_and_smooth_tracks(tracks, frames_out):
                     pos=[prev["pos"][k]+(pos[k]-prev["pos"][k])*max_step/step for k in (0,1)]
             pos=[min(PITCH_W,max(0,pos[0])),min(PITCH_H,max(0,pos[1]))]
             smoothed.append({"t":pt["t"],"pos":[round(pos[0],2),round(pos[1],2)]})
-        track=dict(track); track["points"]=smoothed; cleaned.append(track)
+        # Bridge brief detection dropouts (up to 1.0 s) by linear
+        # interpolation at sampled frame times, flagged as
+        # interpolated. Real Veo benchmark Dec 30 2026: most track
+        # gaps were 0.4 to 1.0 s, fragmenting every stat. Longer
+        # gaps stay honestly missing.
+        frame_times=sorted({round(float(f["t"]),2) for f in frames_out})
+        bridged=[]
+        for a,b in zip(smoothed,smoothed[1:]+[None]):
+            bridged.append(a)
+            if b is None: continue
+            gap=b["t"]-a["t"]
+            if 0.25<gap<=1.0:
+                for ft in frame_times:
+                    if a["t"]+0.05<ft<b["t"]-0.05:
+                        frac=(ft-a["t"])/gap
+                        bridged.append({"t":ft,"pos":[round(a["pos"][k]+frac*(b["pos"][k]-a["pos"][k]),2) for k in (0,1)],"interpolated":True})
+        track=dict(track); track["points"]=bridged; cleaned.append(track)
     raw_boxes={}
     for frame in frames_out:
         for pl in frame.get("players",[]):
@@ -10179,6 +10653,7 @@ def clean_and_smooth_tracks(tracks, frames_out):
     for track in cleaned:
         for pt in track["points"]:
             entry={"track":track["id"],"pos":pt["pos"]}
+            if pt.get("interpolated"): entry["interpolated"]=True
             box=smoothed_box_at(track["id"],pt["t"])
             if box: entry["box"]=[round(v,1) for v in box]
             by_time.setdefault(round(pt["t"],2),[]).append(entry)
@@ -10871,7 +11346,9 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
             "ball_ownership_margin_audit":
                 ball_ownership_margin_audit(frames_out),
             "possession_estimate_margin_audit":
-                possession_estimate_margin_audit(frames_out)}
+                possession_estimate_margin_audit(frames_out),
+            "replay_interpolation_audit":
+                replay_interpolation_audit(frames_out)}
 
 
 def demo_result() -> dict:
@@ -12353,6 +12830,67 @@ def export():
                          possession_audit.get("mean_spell_duration_s", ""),
                          possession_audit.get("max_spell_duration_s", ""),
                          possession_audit.get("small_sample", "")])
+    replay_audit = result.get("replay_interpolation_audit") or {}
+    if replay_audit:
+        writer.writerow([]); writer.writerow(["replay_interpolation_audit", "interpolate_max_gap_s", "full_alpha_max_gap_s", "hold_s", "frames_total", "usable_frames", "unusable_frames_excluded", "frames_bad_players", "frames_bad_time", "player_entries", "invalid_track_entries", "invalid_position_entries", "unknown_team_entries", "duplicate_track_entries", "frames_with_duplicate_track", "appearances", "distinct_tracks", "single_appearance_tracks", "appearance_pairs", "positive_gap_pairs", "pairs_nonpositive_dt", "short_gap_pairs", "faded_interpolated_pairs", "interpolated_pairs", "too_long_pairs", "interpolated_share_of_pairs_pct", "faded_share_of_pairs_pct", "too_long_share_of_pairs_pct", "positive_pair_seconds", "interpolated_track_seconds", "faded_track_seconds", "too_long_gap_seconds", "interpolated_share_of_pair_seconds_pct", "faded_share_of_pair_seconds_pct", "too_long_share_of_pair_seconds_pct", "hold_seconds_within_long_gaps", "absent_seconds_within_long_gaps", "median_gap_s", "mean_gap_s", "max_gap_s", "median_interpolated_gap_s", "mean_interpolated_gap_s", "max_interpolated_gap_s", "interpolated_straight_line_distance_m", "faded_straight_line_distance_m", "mean_interpolated_step_distance_m", "max_interpolated_step_distance_m", "tracks_with_interpolated_pair", "tracks_with_faded_pair", "tracks_with_too_long_pair", "max_faded_pairs_per_track", "max_interpolated_seconds_per_track", "clip_start_s", "clip_end_s", "tracks_with_pre_hold", "tracks_with_post_hold", "endpoint_hold_track_seconds", "small_sample"])
+        writer.writerow(["replay_interpolation_audit",
+                         replay_audit.get("interpolate_max_gap_s", ""),
+                         replay_audit.get("full_alpha_max_gap_s", ""),
+                         replay_audit.get("hold_s", ""),
+                         replay_audit.get("frames_total", ""),
+                         replay_audit.get("usable_frames", ""),
+                         replay_audit.get("unusable_frames_excluded", ""),
+                         replay_audit.get("frames_bad_players", ""),
+                         replay_audit.get("frames_bad_time", ""),
+                         replay_audit.get("player_entries", ""),
+                         replay_audit.get("invalid_track_entries", ""),
+                         replay_audit.get("invalid_position_entries", ""),
+                         replay_audit.get("unknown_team_entries", ""),
+                         replay_audit.get("duplicate_track_entries", ""),
+                         replay_audit.get("frames_with_duplicate_track", ""),
+                         replay_audit.get("appearances", ""),
+                         replay_audit.get("distinct_tracks", ""),
+                         replay_audit.get("single_appearance_tracks", ""),
+                         replay_audit.get("appearance_pairs", ""),
+                         replay_audit.get("positive_gap_pairs", ""),
+                         replay_audit.get("pairs_nonpositive_dt", ""),
+                         replay_audit.get("short_gap_pairs", ""),
+                         replay_audit.get("faded_interpolated_pairs", ""),
+                         replay_audit.get("interpolated_pairs", ""),
+                         replay_audit.get("too_long_pairs", ""),
+                         replay_audit.get("interpolated_share_of_pairs_pct", ""),
+                         replay_audit.get("faded_share_of_pairs_pct", ""),
+                         replay_audit.get("too_long_share_of_pairs_pct", ""),
+                         replay_audit.get("positive_pair_seconds", ""),
+                         replay_audit.get("interpolated_track_seconds", ""),
+                         replay_audit.get("faded_track_seconds", ""),
+                         replay_audit.get("too_long_gap_seconds", ""),
+                         replay_audit.get("interpolated_share_of_pair_seconds_pct", ""),
+                         replay_audit.get("faded_share_of_pair_seconds_pct", ""),
+                         replay_audit.get("too_long_share_of_pair_seconds_pct", ""),
+                         replay_audit.get("hold_seconds_within_long_gaps", ""),
+                         replay_audit.get("absent_seconds_within_long_gaps", ""),
+                         replay_audit.get("median_gap_s", ""),
+                         replay_audit.get("mean_gap_s", ""),
+                         replay_audit.get("max_gap_s", ""),
+                         replay_audit.get("median_interpolated_gap_s", ""),
+                         replay_audit.get("mean_interpolated_gap_s", ""),
+                         replay_audit.get("max_interpolated_gap_s", ""),
+                         replay_audit.get("interpolated_straight_line_distance_m", ""),
+                         replay_audit.get("faded_straight_line_distance_m", ""),
+                         replay_audit.get("mean_interpolated_step_distance_m", ""),
+                         replay_audit.get("max_interpolated_step_distance_m", ""),
+                         replay_audit.get("tracks_with_interpolated_pair", ""),
+                         replay_audit.get("tracks_with_faded_pair", ""),
+                         replay_audit.get("tracks_with_too_long_pair", ""),
+                         replay_audit.get("max_faded_pairs_per_track", ""),
+                         replay_audit.get("max_interpolated_seconds_per_track", ""),
+                         replay_audit.get("clip_start_s", ""),
+                         replay_audit.get("clip_end_s", ""),
+                         replay_audit.get("tracks_with_pre_hold", ""),
+                         replay_audit.get("tracks_with_post_hold", ""),
+                         replay_audit.get("endpoint_hold_track_seconds", ""),
+                         replay_audit.get("small_sample", "")])
     return send_file(io.BytesIO(out.getvalue().encode()), mimetype="text/csv",
                      as_attachment=True, download_name="pitch-replay-stats.csv")
 
