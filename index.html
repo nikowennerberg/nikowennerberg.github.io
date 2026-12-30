@@ -144,6 +144,7 @@
     border:1px solid var(--line);border-radius:var(--radius);
     padding:24px;display:flex;flex-direction:column;gap:14px;
   }
+  .wip-badge{display:inline-block;background:#f5c518;color:#111;font-weight:800;font-size:.78rem;letter-spacing:.04em;padding:4px 10px;border-radius:999px;margin-bottom:6px}
   .card.wide{grid-column:1 / -1}
   .card[hidden]{display:none}
   .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
@@ -308,7 +309,7 @@
   <section class="block" id="focus-three" style="padding-top:26px">
     <div class="sec-head"><div><div class="sec-index">FOCUS THREE</div><h2 class="sec-title">Focus Three</h2><p class="sec-sub">Depth over count. These three projects get my time, testing, and iteration. Everything below is frozen archive work.</p></div></div>
     <div class="grid">
-      <article class="card" style="border:2px solid #f5c518">
+      <article class="card" style="border:2px solid #f5c518"><span class="wip-badge">Work in progress</span>
         <div class="cat">Focus 1, Sports Analytics</div><h3>Pitch Replay Stats</h3>
         <p><b>Why:</b> I wanted the real analytics professional teams get, for me and my teammates, so we can all improve individual and team stats.</p>
         <p><b>How:</b> Python and OpenCV detect players in match video, landmark calibration and camera motion compensation map them to a 2D pitch, then heatmaps, space control, pass and possession estimates.</p>
@@ -316,7 +317,7 @@
         <p><b>Latest update:</b> Dec 30, 2026 v58, real Veo benchmark harness, gap bridging cut track segments 170 to 44, 121 tests pass.</p>
         <p><a class="btn primary small" href="#sports">Open demo below</a> <a class="btn small" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/pitch-replay-stats">Source code</a></p>
       </article>
-      <article class="card" style="border:2px solid #f5c518">
+      <article class="card" style="border:2px solid #f5c518"><span class="wip-badge">Work in progress</span>
         <div class="cat">Focus 2, Aerospace</div><h3>Satellite Tracker</h3>
         <p><b>Why:</b> I wanted to know when the space station and weather satellites pass over my house, and learn orbital mechanics by building it.</p>
         <p><b>How:</b> Live CelesTrak orbital data propagated with SGP4 to predict passes, azimuth, elevation, visibility windows, and Doppler shift for Chantilly, Virginia.</p>
@@ -324,7 +325,7 @@
         <p><b>Latest update:</b> Dec 30, 2026 renovation, focus project, pass prediction and error handling.</p>
         <p><a class="btn primary small" href="#aerospace">Open demo below</a> <a class="btn small" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/satellite-tracker">Source code</a></p>
       </article>
-      <article class="card" id="tiltrotor" style="border:2px solid #f5c518">
+      <article class="card" id="tiltrotor" style="border:2px solid #f5c518"><span class="wip-badge">Work in progress</span>
         <div class="cat">Focus 3, CAD and 3D Printing</div><h3>Fixed Wing VTOL Tiltrotor</h3>
         <p><b>Why:</b> I want an aircraft I designed myself that takes off vertically, then flies efficiently on a wing like an airplane.</p>
         <p><b>How:</b> 3 motor tiltrotor designed in Fusion 360 to print from PLA Tough+ on a Bambu A1. Two front motors tilt from vertical through 45 degrees to 90 degrees forward, the wing takes over in cruise, and the rear lift motor shuts down. Then assemble, wire, and test.</p>
@@ -356,7 +357,7 @@
     <div class="sec-head"><div><div class="sec-index">SECTION 01</div><h2 class="sec-title">Aerospace Projects</h2><p class="sec-sub">Physics simulation, orbital mechanics, and airflow visualization.</p></div></div>
     <div class="grid">
 <!-- 2. Rocket -->
-      <article class="card" data-group="aero">
+      <article class="card" data-group="aero"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Physics Simulation</div>
@@ -403,7 +404,7 @@
         </div>
       </article>
 
-      <article class="card" data-group="aero">
+      <article class="card" data-group="aero"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Interactive Design Simulator</div>
@@ -426,7 +427,7 @@
       </article>
 
       <!-- 3. Satellite -->
-      <article class="card" data-group="aero">
+      <article class="card" data-group="aero"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Orbital Mechanics</div>
@@ -469,7 +470,7 @@
         </div>
       </article>
 
-      <article class="card" data-group="aero">
+      <article class="card" data-group="aero"><span class="wip-badge">Work in progress</span>
         <div class="card-top"><div><div class="cat">Flight Simulation</div><h3>Biplane Flight Simulator</h3></div><span class="badge">Playable</span></div>
         <p>An RC biplane setup simulator. Load payload bottles, set each motor static thrust, move the electronics to shift the CG, kill a motor, add wind and gusts, trim the elevator, then run the takeoff roll and watch it climb or refuse to.</p>
         <ul class="feat">
@@ -593,7 +594,7 @@ calc();draw(0,calc());
   </section>
       
 
-<section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc">
+<section id="wind-tunnel-demo" data-group-section="aero" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #262626;border-radius:18px;background:#000;color:#f8fafc"><span class="wip-badge">Work in progress</span>
 <h2 class="sec-title">Virtual Wind Tunnel</h2>
 <p>Live 2D flow solver in your browser: a D2Q9 lattice Boltzmann simulation on a 180 by 56 grid with the object as a solid obstacle, thin white smoke streamlines on a black tunnel, seeded from a smoke rake on the left. Smooth flow hugs streamlined shapes like the teardrop, while bluff shapes like the box shed separated, curling vortices in the wake. Compare Box against Teardrop to see why shape matters. Lift and drag numbers use standard coefficients and thin airfoil theory. Qualitative educational solver, not validated CFD.</p>
 <p class="demo-note"><strong>Latest update:</strong> boundary layer estimate at the rear, thickness and skin friction coefficient Cf from flat plate correlations, crude labelled for bluff shapes.</p><details class="version-history"><summary>Version history (15 updates)</summary><ul><li>Dec 23 update: the full version sweeps angle of attack to find the best glide angle where lift to drag peaks, well before stall, and the standalone demo shows the same finder.</li><li>Dec 23 update: it also names the Reynolds regime, including the drag crisis range where a fixed coefficient for round shapes is least trustworthy.</li><li>Dec 23 update: stall margin readout showing degrees remaining to the stall angle with a near stall warning, in both the app and the standalone demo.</li><li>Dec 23 update: drag power required in kilowatts and horsepower, drag times speed, in both the app and the standalone demo. It grows with speed cubed, so doubling speed takes about eight times the power.</li><li>Dec 23 update: induced drag share for lifting shapes, splitting out the part of drag that comes from making lift. An airfoil at 180 km/h and 6 degrees makes 28.9 N of drag and 61.9 percent of it is induced; easing to 2 degrees drops the share to 15.3 percent.</li><li>Dec 23 update: glide sink rate and range for lifting shapes, engine out. The airfoil at its 180 km/h, 6 degree default sinks at about 2.1 m/s in the standalone demo and would glide about 23.9 km from 1,000 m up. Steady glide, no wind estimate; non lifting shapes get no fake number.</li><li>Dec 23 update: banked turn and accelerated stall readout for lifting shapes, in the app, the standalone demo, and this demo. The airfoil at 180 km/h and 6 degrees turns in a 255 m radius at 11.2 degrees per second at 45 degrees of bank and 1.41 g, with stall speed up about 19 percent. Raise it to 12 degrees, still clear of stall wings level, and that same bank needs about 17 degrees, past the stall angle. Coordinated level turn estimate; non lifting shapes get no fake number.</li><li>Dec 23 update: lift curve slope readout for lifting shapes, in the app, the standalone demo, and this demo. The airfoil gains about 0.1097 of lift coefficient per degree, 6.28 per radian, the thin airfoil 2 pi result, until stall flips the slope negative and pulling more angle makes less lift. Shapes that make no lift here report no slope, not a fake zero.</li><li>Dec 23 update: minimum sink angle scan in the app, the standalone demo, and this demo. Best glide goes farthest, minimum sink stays up longest. The airfoil minimum sink angle here is 6.75 degrees, about 15.4 percent longer aloft than best glide but 14.0 percent less range. Fixed weight estimate, the speed adjusts to match.</li><li>Dec 23 update: stall speed margin readout in the app, the standalone demo, and this demo. The airfoil at 6 degrees uses 40.0 percent of its maximum lift coefficient, which is 1.58 times stall speed at the same weight. Push to 12 degrees and the margin shrinks to 1.12 times stall speed, below the usual 1.3 approach margin, even though angle margin remains. It assumes current lift equals weight and reports no ratio past stall, where falling lift would fake a bigger margin.</li><li>Dec 23 update: equivalent flat plate area readout in the app, the standalone demo, and this demo, drag divided by dynamic pressure so drag reads as a plate held square to the wind. The default airfoil here is 0.0550 m2, about a 23.4 cm square, and the area stays put when speed changes because drag and dynamic pressure grow together.</li><li>Dec 23 update: center of pressure estimate in the app, the standalone demo, and this demo, quarter chord aerodynamic center with an assumed camber pitching moment, stated as an educational assumption, not measured data. The airfoil here sits at 40.2 percent of chord at 6 degrees and walks forward to 32.6 percent at 12 degrees as lift rises. Past stall it reports no estimate, separation moves the point unpredictably.</li><li>Dec 23 update: vertical gust response readout in the app, the standalone demo, and this demo. A sudden 5 m/s upward gust instantly adds atan(gust over speed) degrees of angle before the airplane can react. The airfoil at 180 km/h and 6 degrees gains 5.71 degrees and about 1918 N of lift on this page, a 95.2 percent jump, leaving 3.3 degrees of stall margin. At 12 degrees the same gust stalls the wing with no pilot input. Whole wing gust, no alleviation, educational estimate.</li><li>Dec 23 update: compressibility correction readout. The coefficients here are incompressible, but real lift at the same angle grows by about 1 over sqrt(1 minus Mach squared), the Prandtl-Glauert rule, so results now show that factor with corrected cl and lift. At 180 km/h it is only 1.1 percent, the jet at 500 km/h gains 9.5 percent, and at 800 km/h 32.0 percent. Not reported past stall or at Mach 0.8 and above where shock waves break the rule, and it corrects lift only, educational estimate, not CFD.</li><li>Dec 23 update: boundary layer estimate reports thickness at the trailing edge or rear in mm and percent of length plus average skin friction coefficient Cf, flat plate correlations with transition assumed at Reynolds 500,000. Airfoil at 180 km/h reads 18.3 mm, 1.83 percent of chord, Cf 0.00366 turbulent, and the page demo reads the same. Bluff shapes labelled crude, not reported past stall, abrupt transition switch stated. Educational estimate, not CFD. Tests 22 passed.</li></ul></details>
@@ -978,7 +979,7 @@ draw();
     <div class="sec-head"><div><div class="sec-index">SECTION 02</div><h2 class="sec-title">Sports Analytics</h2><p class="sec-sub">Computer vision and data science applied to soccer and strength training.</p></div></div>
     <div class="grid">
 <!-- 1. Pitch Replay -->
-      <article class="card wide" data-group="sports">
+      <article class="card wide" data-group="sports"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Computer Vision / Sports Analytics</div>
@@ -1021,7 +1022,7 @@ draw();
 
           </div>
   </section>
-<section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
+<section id="premier-league-predictor" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff"><span class="wip-badge">Work in progress</span>
 <p style="color:#37d67a;font-weight:800;letter-spacing:.08em">DATA SCIENCE</p><h2>Premier League Match Predictor</h2>
 <p>Fetches upcoming fixtures from the public Fantasy Premier League API, then predicts win, draw, and loss percentages, predicted goals, most likely scoreline, and confidence. Features are Elo style team strength, attack rating, defence weakness, points per game form, and home advantage. A Poisson goal model creates scoreline probabilities, blended with logistic calibration.
 <p class="demo-note">blended with logistic calibration.</p><p class="demo-note"><strong>Latest update:</strong> v17 equalizer path, how often a goal drags the trailing side level and how those matches end.</p><details class="version-history"><summary>Version history (15 updates)</summary><ul><li>Dec 23 update: v3 adds a Dixon-Coles low score correction so 0-0 and 1-1 draws are no longer undercounted. Rho is hand picked, not fitted, and there is no accuracy claim.</li><li>Dec 23 update: v4 adds win margin chances, home or away by two or more and one goal game, from the same scoreline matrix.</li><li>Dec 23 update: v5 draw no bet chances and scoreline spread, entropy and effective scorelines from the same matrix so open matches read wider than tight ones, with no accuracy claim.</li><li>Dec 23 update: v6 double chance chances, home or draw, away or draw, and home or away from the scoreline matrix, with no accuracy claim.</li><li>Dec 23 update: v7 home advantage sensitivity, the same fixture rerun at a neutral venue with the home edge removed. Arsenal at home to Manchester United reads 82.0 percent home win, 74.2 percent at a neutral venue, so the home edge assumption is worth 7.8 percentage points in this model. Sensitivity readout on a hand picked assumption, no accuracy claim.</li><li>Dec 23 update: v8 goal timing, treating goals as a Poisson process at a constant scoring rate. Arsenal against Manchester United reads 80.6 percent to score first, 18.3 percent goalless at half time, first goal around minute 23 on average. Constant rate simplification, real matches score more late; no accuracy claim and not betting advice.</li><li>Dec 23 update: v9 half time to full time paths, splitting expected goals evenly between independent Poisson halves. Arsenal against Manchester United reads 66.4 percent home lead at half time, most likely 1-0, a comeback win 2.6 percent of the time and a half time lead not won 6.9 percent of the time. Equal independent halves simplification; no accuracy claim and not betting advice.</li><li>Dec 23 update: v10 goal difference distribution, every scoreline bucketed by final margin from home by 3 plus to away by 3 plus, with expected margin and most likely margin. Arsenal against Manchester United reads expected margin plus 2.22 goals, most likely home by 2 at 22.4 percent, and decided by one goal or drawn 34.8 percent of the time. Read off the model matrix, no accuracy claim and not betting advice.</li><li>Dec 23 update: v11 total goals distribution, every scoreline bucketed by total goals from 0 to 5 or more, with expected total and most likely total. Arsenal against Manchester United reads expected total 3.34 goals, most likely total 3 at 22.1 percent, low scoring 14.5 percent, and 5 or more goals 24.9 percent. Read off the model matrix, no accuracy claim and not betting advice.</li><li>Dec 23 update: v12 result type breakdown, every scoreline bucketed into win to nil, win conceding, goalless draw, and score draw for each side, adding to exactly 100 percent. Arsenal against Manchester United reads most likely a home win to nil at 53.2 percent, with a shutout win share of 55.3 percent, so you can see whether a win looks like a shutout or a shootout. Same hand picked model with no backtest, not betting advice.</li><li>Dec 23 update: v13 lead path, how often each side ever trails, both sides lead, a win comes from behind, or a win is wire to wire, counting every goal order for a final score as equally likely. Arsenal against Manchester United reads a wire to wire home win at 67.3 percent against a home win from behind at 8.4 percent, and both sides lead in 10.2 percent. Equal goal orders are a simplification, no accuracy claim, not betting advice.</li><li>Dec 23 update: v14 first goal conversion, who scores first and how often that side goes on to win, counting every goal order for a final score as equally likely. Arsenal against Manchester United scores first 80.3 percent of the time and then wins 93.8 percent, while United scoring first still loses 50.3 percent. Equal goal orders are a simplification, no accuracy claim, not betting advice.</li><li>Dec 23 update: v15 two goal lead, how often each side gets two goals clear and what that cushion is worth, conditional win draw loss and expected points from two clear plus how often a side trailing by two still avoids defeat, counting every goal order for a final score as equally likely. Arsenal against Manchester United reads home two clear 68.4 percent of the time and winning 99.2 percent from there, away two clear only 2.7 percent and winning only 65.6 percent from there. No accuracy claim, not betting advice.</li><li>Dec 23 update: v16 late swing, the state at minute 75 and how often the result still changes in the last 15 minutes, split into late equalizer, late winner from level, and lead overturned. Arsenal against Manchester United reads home lead at 75 in 79.8 percent of matches with the result still changing after 75 in 9.0 percent. Constant scoring rate simplification, real matches score more late, so late swings are likely understated. No accuracy claim, not betting advice.</li><li>Dec 23 update: v17 equalizer path counts every goal order for each final score weighted by the Dixon-Coles matrix. Arsenal against Manchester United reads any equalizer 25.9 percent, 0.3 expected, and when one happens it ends home win 61.5 percent, draw 32.4 percent, away win 6.1 percent. Equal goal order simplification stated. No accuracy claim, not betting advice. Tests 23 passed.</li></ul></details> Team stats snapshot after Matchweek 15, Dec 15, 2026. The table below is the prediction snapshot for the Dec 19 to 21, 2026 matches, made before those games. It is kept as a record, not as upcoming predictions, and it has not been scored against the results yet. Predicted goals means model predicted goals, not shot based xG. Estimates only, not betting advice. Injuries and lineups are not captured.</p>
@@ -1091,7 +1092,7 @@ draw();
      Splice: replace the whole old section id="form-analyzer" block with this
      file. Self-contained: scoped styles, analyzer logic, and UI script.
      MediaPipe Pose loads from CDN only after Start webcam is pressed. -->
-<section id="form-analyzer" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff">
+<section id="form-analyzer" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px;border:1px solid #263b5c;border-radius:18px;background:#0b1626;color:#eef4ff"><span class="wip-badge">Work in progress</span>
 <style>
 #form-analyzer .fa-btn{padding:10px 14px;border-radius:10px;background:#173057;color:#fff;border:1px solid #35507a;cursor:pointer;font-size:1rem}
 #form-analyzer .fa-btn:disabled{opacity:.45;cursor:not-allowed}
@@ -2817,7 +2818,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 .aw2 .aw2-guess-row{margin:4px 0}
 .aw2 label{cursor:pointer}
 </style>
-<section class="aw2" id="air-writing" data-group-section="daily">
+<section class="aw2" id="air-writing" data-group-section="daily"><span class="wip-badge">Work in progress</span>
 <div id="aw2Root" tabindex="0">
 <p class="aw2-kicker">COMPUTER VISION</p>
 <h2>Air Writing</h2>
@@ -5051,7 +5052,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
     <div class="grid">
 
       <!-- 4. Check Splitter -->
-      <article class="card" data-group="daily">
+      <article class="card" data-group="daily"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Everyday Money</div>
@@ -5092,7 +5093,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       </article>
 
       <!-- 5. Sleep -->
-      <article class="card" data-group="daily">
+      <article class="card" data-group="daily"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Health and Recovery</div>
@@ -5124,7 +5125,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
       </article>
 
       <!-- 6. Macros -->
-      <article class="card wide" data-group="daily">
+      <article class="card wide" data-group="daily"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Nutrition and Training</div>
@@ -5172,7 +5173,7 @@ startDemo("Demo skeleton running. Press Start webcam to analyze your own push-up
 
 
       <!-- 13. SAT Trainer -->
-      <article class="card" data-group="daily">
+      <article class="card" data-group="daily"><span class="wip-badge">Work in progress</span>
         <div class="card-top">
           <div>
             <div class="cat">Study Tool</div>
