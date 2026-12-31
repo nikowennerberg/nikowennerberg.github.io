@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 59
+VERSION = 60
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -139,17 +139,20 @@ def detect_ball(frame, prev_gray=None, predicted=None, debug=False):
 
 
 def detect_ball_candidates(frame, prev_gray=None):
-    """Relaxed ball candidates for temporal linking (v59).
+    """Relaxed ball candidates for temporal linking (v59, v60).
 
     On real Veo footage the ball is light grey, not white: only its
     top half passes a bright threshold, so the strict detector above
     sees a wide, half height blob and rejects it. These candidates
-    use a lower brightness floor and accept that shape, but require
-    an almost all grass surround, which socks, shoes, and line
-    fragments rarely have. Single candidates are not trusted: the
-    linker below only keeps candidates that form a smooth path.
-    Coordinates are in the frame passed in, so call this at native
-    or near native resolution, not the 960 px processing width.
+    use a lower brightness floor and accept that shape. Each one
+    carries its grass surround fraction as "gf": strong candidates
+    (gf at least 0.80, almost all grass around them) pass the gate
+    below on their own, weak ones (gf down to 0.50, typical of the
+    ball at feet in a crowd) only pass near a player. Single
+    candidates are not trusted: the linker below only keeps
+    candidates that form a smooth path. Coordinates are in the
+    frame passed in, so call this at native or near native
+    resolution, not the 960 px processing width.
     """
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, np.array([0, 0, 125]), np.array([180, 90, 255]))
@@ -176,58 +179,168 @@ def detect_ball_candidates(frame, prev_gray=None):
         pad = max(6, int(10 * scale), w)
         surround = green[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
         green_frac = float((surround > 0).mean()) if surround.size else 0
-        if green_frac < 0.80:
+        if green_frac < 0.50:
             continue
         score = extent * 2 + green_frac * 2 - abs(1 - aspect)
         if motion is not None:
             patch = motion[y:y + h, x:x + w]
             if patch.size and float(patch.mean()) > 10:
                 score += 1.2
-        out.append({"pos": [x + w / 2, y + h / 2], "score": round(float(score), 3)})
+        out.append({"pos": [x + w / 2, y + h / 2], "score": round(float(score), 3),
+                    "gf": round(green_frac, 2)})
     out.sort(key=lambda c: -c["score"])
-    return out[:8]
+    return out[:12]
+
+
+def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
+    """Player proximity gate for ball candidates (v60).
+
+    Strong candidates (grass surround gf at least 0.80) pass alone.
+    Weak candidates are mostly socks, shoes, and jersey fragments,
+    but the real ball at feet in a crowd is weak too. A weak
+    candidate passes only in an annulus around a player: near a
+    player box (within 55 px of the feet or the box edge) but not
+    inside the box, where socks and jerseys live, and not in the
+    upper body. Weak candidates carry a small score penalty.
+    Candidates that sit in the same spot far from every player for
+    many frames are a spare ball on the sideline or a pitch
+    marking, and are dropped however strong they look. Boxes and
+    candidate positions must share one coordinate system (the
+    960 px processing frame in analyse_video). Candidates without
+    a gf value are treated as strong, for older callers and tests.
+    """
+    n = len(candidates_per_frame)
+
+    def player_dist(i, pos):
+        best = 1e9
+        boxes = boxes_per_frame[i] if i < len(boxes_per_frame) else []
+        for box in boxes:
+            x, y, w, h = [float(v) for v in box[:4]]
+            best = min(best, math.dist(pos, [x + w / 2, y + h]))
+            dx = max(x - pos[0], 0.0, pos[0] - (x + w))
+            dy = max(y - pos[1], 0.0, pos[1] - (y + h))
+            # Inside a box gives 10 here, so the annulus below
+            # excludes socks and jersey fragments inside the box.
+            best = min(best, math.hypot(dx, dy) + 10.0)
+        return best
+
+    gated = []
+    for i, cands in enumerate(candidates_per_frame):
+        keep = []
+        for c in cands:
+            d = player_dist(i, c["pos"])
+            c = dict(c); c["player_dist"] = round(d, 1)
+            if c.get("gf", 1.0) >= 0.80:
+                keep.append(c)
+            elif 16.0 <= d <= 55.0:
+                c["score"] = round(c["score"] - 0.15, 3)
+                keep.append(c)
+        gated.append(keep)
+    snapshot = [list(frame) for frame in gated]
+    for i in range(n):
+        keep = []
+        for c in snapshot[i]:
+            if c["player_dist"] > 60.0:
+                repeats = sum(1 for j in range(n) if j != i
+                              for o in snapshot[j]
+                              if o["player_dist"] > 60.0
+                              and math.dist(o["pos"], c["pos"]) <= 4.0)
+                if repeats >= 5:
+                    continue
+            keep.append(c)
+        gated[i] = keep
+    return gated
 
 
 def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
-    """Pick one smooth ball path through per frame candidates.
+    """Pick smooth ball paths through per frame candidates.
 
     Candidates are nodes; an edge links candidates up to three
     sampled frames apart when the implied speed is plausible, so a
-    brief occlusion does not break the path. The best path by total
-    candidate score minus jump cost wins, and paths with fewer than
-    three candidates are dropped, so a single sock or line fragment
-    never becomes the ball. Returns a list the same length as the
-    input with [x, y] or None per frame. Gaps in the path stay None:
-    no position is invented for a frame with no candidate.
+    brief occlusion does not break the path, and the edge cost
+    includes the velocity change from the incoming step, so a
+    sudden sideways jump to a sock or marking loses to the ball
+    rolling on (v60). The best path by total candidate score minus
+    jump cost is taken first. Further disjoint segments are then
+    extracted the same way, because one clip can hold several ball
+    segments (v60), but a later segment is weaker evidence: it
+    needs at least four candidates and at least 60 px of total
+    displacement, since pitch markings form short, slow segments
+    as the camera pans. The exception is a segment that connects
+    to an already accepted segment within three sampled frames at
+    a plausible jump: that is the same ball split by a deflection
+    or occlusion, not a new segment. Paths with fewer than three
+    candidates are always dropped, so a single sock or line
+    fragment never
+    becomes the ball. Returns a list the same length as the input
+    with [x, y] or None per frame. Gaps in a path stay None: no
+    position is invented for a frame with no candidate.
     """
     n = len(candidates_per_frame)
     chosen = [None] * n
-    nodes = [(i, c) for i, cands in enumerate(candidates_per_frame)
-              for c in cands]
-    if not nodes:
-        return chosen
-    best = [c["score"] - 2.4 for _, c in nodes]
-    parent = [None] * len(nodes)
-    for j, (fj, cj) in enumerate(nodes):
-        for i, (fi, ci) in enumerate(nodes[:j]):
-            gap = fj - fi
-            if gap <= 0 or gap > 3:
+    blocked = set()
+    segment = 0
+    accepted_ends = []  # (frame, pos) at both ends of kept segments
+    while True:
+        nodes = [(i, c) for i, cands in enumerate(candidates_per_frame)
+                 if i not in blocked for c in cands]
+        if not nodes:
+            break
+        best = [c["score"] - 2.4 for _, c in nodes]
+        parent = [None] * len(nodes)
+        for j, (fj, cj) in enumerate(nodes):
+            for i, (fi, ci) in enumerate(nodes[:j]):
+                gap = fj - fi
+                if gap <= 0 or gap > 3:
+                    continue
+                dist = math.dist(cj["pos"], ci["pos"])
+                if dist > max_jump_px * gap:
+                    continue
+                val = best[i] + cj["score"] - 2.4 - dist / 150.0 - 0.2 * (gap - 1)
+                if parent[i] is not None:
+                    pf, pc = nodes[parent[i]]
+                    if fi > pf:
+                        v1 = [(ci["pos"][k] - pc["pos"][k]) / (fi - pf) for k in (0, 1)]
+                        v2 = [(cj["pos"][k] - ci["pos"][k]) / gap for k in (0, 1)]
+                        dv = math.hypot(v2[0] - v1[0], v2[1] - v1[1])
+                        val -= min(2.0, dv / 45.0)
+                if val > best[j]:
+                    best[j] = val; parent[j] = i
+        end = max(range(len(nodes)), key=lambda k: best[k])
+        path = []
+        while end is not None:
+            path.append(end); end = parent[end]
+        path.reverse()
+        if best[path[-1]] <= 0:
+            break
+        if len(path) < 3:
+            # Too short to be the ball, but a real segment may
+            # still sit behind it. Block and keep looking.
+            for k in path:
+                blocked.add(nodes[k][0])
+            continue
+        if segment > 0:
+            first_f, first = nodes[path[0]][0], nodes[path[0]][1]["pos"]
+            last_f, last = nodes[path[-1]][0], nodes[path[-1]][1]["pos"]
+            connects = any(
+                0 < abs(frame - end_f) <= 3
+                and math.dist(pos, end_pos) <= max_jump_px * abs(frame - end_f)
+                for frame, pos in ((first_f, first), (last_f, last))
+                for end_f, end_pos in accepted_ends)
+            if not connects and (len(path) < 4
+                                 or math.dist(first, last) < 60.0):
+                # Weak later segment, likely a marking. Block its
+                # frames and keep looking for a real segment.
+                for k in path:
+                    blocked.add(nodes[k][0])
                 continue
-            dist = math.dist(cj["pos"], ci["pos"])
-            if dist > max_jump_px * gap:
-                continue
-            val = best[i] + cj["score"] - 2.4 - dist / 150.0 - 0.2 * (gap - 1)
-            if val > best[j]:
-                best[j] = val; parent[j] = i
-    end = max(range(len(nodes)), key=lambda k: best[k])
-    path = []
-    while end is not None:
-        path.append(end); end = parent[end]
-    if len(path) < 3:
-        return chosen
-    for k in path:
-        frame_i, cand = nodes[k]
-        chosen[frame_i] = list(cand["pos"])
+        for k in path:
+            frame_i, cand = nodes[k]
+            chosen[frame_i] = list(cand["pos"])
+            blocked.add(frame_i)
+        accepted_ends.append((nodes[path[0]][0], nodes[path[0]][1]["pos"]))
+        accepted_ends.append((nodes[path[-1]][0], nodes[path[-1]][1]["pos"]))
+        segment += 1
     return chosen
 
 def transform_point(point, homography):
@@ -10991,7 +11104,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         cand_scale = width / max(native.shape[1], 1)
         ball_candidates.append([
             {"pos": [c["pos"][0] * cand_scale, c["pos"][1] * cand_scale],
-             "score": c["score"]}
+             "score": c["score"], "gf": c.get("gf", 1.0)}
             for c in detect_ball_candidates(native, prev_gray_native)])
         prev_gray_native = cv2.cvtColor(native, cv2.COLOR_BGR2GRAY)
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
@@ -11277,8 +11390,13 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     if progress:
         progress(100, sampled, expected, 0)
     # Fill ball positions the strict per frame detector missed with
-    # the temporally linked candidate path, where it maps on pitch.
-    linked_ball = link_ball_candidates(ball_candidates)
+    # the temporally linked candidate paths, where they map on
+    # pitch. Weak candidates are gated by player proximity first,
+    # using the raw player boxes from the same sampled frames.
+    boxes_per_frame = [[p["box"] for p in fr["players"] if p.get("box")]
+                       for fr in frames_out]
+    linked_ball = link_ball_candidates(
+        gate_ball_candidates(ball_candidates, boxes_per_frame))
     for fr, cand_px, frame_h in zip(frames_out, linked_ball, frame_homographies):
         if cand_px is None or fr.get("ball"):
             continue

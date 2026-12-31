@@ -313,8 +313,8 @@
         <div class="cat">Focus 1, Sports Analytics</div><h3>Pitch Replay Stats</h3>
         <p><b>Why:</b> I wanted the real analytics professional teams get, for me and my teammates, so we can all improve individual and team stats.</p>
         <p><b>How:</b> Python and OpenCV detect players in match video, landmark calibration and camera motion compensation map them to a 2D pitch, then heatmaps, space control, pass and possession estimates.</p>
-        <p><b>Honest limits:</b> v59 real Veo clip benchmark: ball coverage 18 percent on that clip, up from 0, tracking coverage 87.6 percent. Pass and possession stats are not proven on Veo yet. No Veo parity claim.</p>
-        <p><b>Latest update:</b> Dec 30, 2026 v59, ball detection at near native resolution with temporal linking, ball coverage 0 to 18 percent on a real Veo clip, 122 tests pass.</p>
+        <p><b>Honest limits:</b> v60 real Veo clip benchmark: ball coverage 20 percent on that clip, up from 0 at v58, tracking coverage 87.6 percent. Pass and possession stats are not proven on Veo yet. No Veo parity claim.</p>
+        <p><b>Latest update:</b> Dec 30, 2026 v60, player proximity gating for weak ball candidates and multi segment ball linking, ball coverage 18 to 20 percent on a real Veo clip with the one wrong point removed, 125 tests pass.</p>
         <p><a class="btn primary small" href="#sports">Open demo below</a> <a class="btn small" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/pitch-replay-stats">Source code</a></p>
       </article>
       <article class="card" style="border:2px solid #f5c518"><span class="wip-badge">Work in progress</span>
@@ -1033,9 +1033,9 @@ draw();
 
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
-<p class="demo-note"><strong>Latest update:</strong> v57 possession estimate margin audit grades the 4 m possession credit for contested, loose, and near cutoff frames, synthetic tested only (115 of 116 tests pass, 1 pre-existing demo count failure), no real footage claim.</p>
+<p class="demo-note"><strong>Latest update:</strong> v60 player proximity gating and multi segment ball linking, ball coverage 20 percent on a real Veo clip, 125 tests pass, still not Veo parity.</p>
 <h2>Pitch Replay version history</h2>
-<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v57</strong>.</p>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v60</strong>.</p>
 <ol>
 <li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
 <li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
@@ -1084,6 +1084,9 @@ draw();
 <li><strong>v55, boundary clamp audit:</strong> player appearances exactly on a pitch line versus the metre inside it, side and team splits, and tracks pinned to one side sample after sample, since clamping smoothed positions into the pitch can hide calibration overshoot as the line itself. On the line does not prove clamping, a winger can honestly stand on the touchline, and no pile-up does not prove calibration is right. Synthetic tested only, 108 tests, no real footage claim.</li>
 <li><strong>v56, ball ownership margin audit:</strong> pass detection names the nearest player strictly inside 2.2 m as ball owner with no margin check, so this audit reports owner distance, the margin to the runner up, contested frames at margin at most 0.5 m split by opponent, teammate, or unknown runner up, near cutoff owners, and ownership spells. Nearest is a proxy, not a touch, and a wide margin does not prove the owner call right. Synthetic tested only, 112 tests, no real footage claim.</li>
 <li><strong>v57, possession estimate margin audit:</strong> grades the 4 m possession credit with opponent margin, loose credit share, and contested flip range. Synthetic tests only, no real footage claim.</li>
+<li><strong>v58, real footage benchmark:</strong> five wrong test expectations fixed, including the direction reversal count, and brief player detection dropouts up to 1.0 s bridged by flagged interpolation. On a real 10 second Veo clip, tracking coverage rose from 68.8 to 87.6 percent and ball coverage was 0 percent, which named the next problem.</li>
+<li><strong>v59, ball detection at near native resolution:</strong> the ball is about 4 px wide at processing width and light grey, not white, on Veo footage. Relaxed candidates at near native resolution, linked into one smooth path, took ball coverage on the benchmark clip from 0 to 18 percent, 8 of 9 points on the ball.</li>
+<li><strong>v60, player proximity gating and multi segment linking:</strong> weak ball candidates at feet in a crowd pass only near a player and outside the player box, static spare balls and markings are rejected, several ball segments per clip are extracted, and link cost includes velocity change. Ball coverage on the benchmark clip rose to 20 percent with all 10 points on or beside the ball. Still not Veo parity: the throw in and the fast break still fail.</li>
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
 </section>
