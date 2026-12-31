@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 64
+VERSION = 65
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -287,14 +287,26 @@ def detect_ball_candidates(frame, prev_gray=None):
     for c in contours:
         area = cv2.contourArea(c)
         x, y, w, h = cv2.boundingRect(c)
-        if not (18 * scale ** 2 <= area <= 90 * scale ** 2
+        # Area and extent floors are marginal on a ball
+        # rolling on a white line, where dark panels and the
+        # line eat the blob: area 12.0 against a 12.5 floor
+        # and extent 0.29 against 0.32 on consecutive
+        # benchmark frames (v65). Dim candidates stay bridge
+        # only with grass surround at least 0.80, so the
+        # trajectory still decides.
+        if not (14 * scale ** 2 <= area <= 90 * scale ** 2
                 and 7 * scale <= w <= 17 * scale
                 and 4 * scale <= h <= 11 * scale):
             continue
-        if w < 1.25 * h or w > 2.4 * h:
+        # The dim mask recovers the fuller, rounder blob, so
+        # its aspect floor is lower than the bright top half
+        # shape: a ball rolling on a white line measured
+        # 7 by 6 px in the dim mask on the benchmark clip and
+        # the old 1.25 floor rejected every such frame (v65).
+        if w < 1.0 * h or w > 2.4 * h:
             continue
         extent = area / max(1, w * h)
-        if extent < 0.32:
+        if extent < 0.28:
             continue
         pad = max(6, int(10 * scale), w)
         surround = green[max(0, y - pad):y + h + pad,
@@ -311,11 +323,16 @@ def detect_ball_candidates(frame, prev_gray=None):
                     "gf": round(green_frac, 2), "w": float(w),
                     "h": float(h), "dim": True})
     dim.sort(key=lambda c: -c["score"])
+    # Bridge only candidates are trajectory checked before
+    # they can become ball points, so keep six of each
+    # instead of three: the chain choice in the bridge and
+    # the isolated point audit needs the real candidate in
+    # the list even when fragments score higher (v65).
     weak = [c for c in weak if not any(
         math.dist(c["pos"], o["pos"]) <= 10 * scale + 4
-        for o in out + dim[:3])]
+        for o in out + dim[:6])]
     weak.sort(key=lambda c: -c["score"])
-    return out + dim[:3] + weak[:3]
+    return out + dim[:6] + weak[:6]
 
 
 def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
@@ -725,6 +742,125 @@ def bridge_ball_gaps(linked, candidates_per_frame):
                     out[k] = list(pt[1])
         i = j
     return out
+
+def replace_isolated_ball_points(linked, candidates_per_frame):
+    """Replace an isolated accepted point with a full chain (v65).
+
+    A bright shoe can win the linker as a single accepted point
+    with two missing frames on each side, while the real ball
+    rolls on through candidates the linker cannot use: weak
+    and dim bridge only candidates, plus a normal candidate
+    off the line to the shoe. The shoe then blocks gap
+    bridging on both sides, because the real candidates sit
+    far from the line to the wrong point. On the benchmark
+    clip that cost five frames around one false point.
+
+    The audit is narrow. An accepted point with at least two
+    missing frames on each side is replaced only when a
+    candidate chain fills every frame between the accepted
+    brackets, the chain point in the isolated frame is a
+    different candidate at least 15 px away, the chain stays
+    near the bracket line with smooth velocity change and
+    mostly grass surrounds, and every step is plausible. A
+    partly filled chain changes nothing: an isolated point
+    with no continuous alternative stays, since it may be
+    the real ball with its neighbours occluded.
+    """
+    out = [list(p) if p else None for p in linked]
+    accepted = [i for i, p in enumerate(out) if p]
+    for pos in range(1, len(accepted) - 1):
+        p, i, q = accepted[pos - 1], accepted[pos], accepted[pos + 1]
+        if i - p < 3 or q - i < 3 or q - p > 8:
+            continue
+        if out[p] is None or out[q] is None:
+            continue
+        start, end = out[p], out[q]
+        # Best chain through every frame p+1..q-1, scored like
+        # the bridge chain: candidate score, deviation from
+        # the bracket line, and velocity change.
+        states = {((p, tuple(start), 0.0, 1.0),): (0, 0.0, {})}
+        for k in range(p + 1, q):
+            frac = (k - p) / (q - p)
+            interp = [start[d] + (end[d] - start[d]) * frac
+                      for d in (0, 1)]
+            tol = 26.0 + 4.0 * min(k - p, q - k)
+            opts = []
+            for c in candidates_per_frame[k]:
+                if c.get("air") or c.get("gf", 1.0) < 0.55:
+                    continue
+                if c.get("w", 0.0) < 3.5:
+                    continue
+                if k == i and math.dist(c["pos"], out[i]) < 15.0:
+                    continue
+                dist = math.dist(c["pos"], interp)
+                if dist <= tol:
+                    opts.append((dist, c))
+            nxt = {}
+            for state, (picks, score, chosen) in states.items():
+                for dist, c in opts:
+                    pt = (k, tuple(c["pos"]), dist,
+                          c.get("gf", 1.0))
+                    last = state[-1]
+                    step = math.dist(pt[1], last[1])
+                    if step > 55.0 * (k - last[0]):
+                        continue
+                    gain = c.get("score", 0.0) - 0.04 * dist \
+                        - 0.01 * step / (k - last[0])
+                    if len(state) >= 2:
+                        prev = state[-2]
+                        v1 = [(last[1][d] - prev[1][d])
+                              / (last[0] - prev[0]) for d in (0, 1)]
+                        v2 = [(pt[1][d] - last[1][d])
+                              / (k - last[0]) for d in (0, 1)]
+                        gain -= 0.05 * math.hypot(v2[0] - v1[0],
+                                                  v2[1] - v1[1])
+                    key = (state + (pt,))[-2:]
+                    val = (picks + 1, score + gain,
+                           {**chosen, k: pt})
+                    if key not in nxt or val[:2] > nxt[key][:2]:
+                        nxt[key] = val
+            states = nxt
+            if not states:
+                break
+        best = None
+        for state, (picks, score, chosen) in states.items():
+            last = state[-1]
+            step = math.dist(end, last[1])
+            if step > 55.0 * (q - last[0]):
+                continue
+            total = score - 0.01 * step / (q - last[0])
+            if len(state) >= 2:
+                prev = state[-2]
+                v1 = [(last[1][d] - prev[1][d])
+                      / (last[0] - prev[0]) for d in (0, 1)]
+                v2 = [(end[d] - last[1][d]) / (q - last[0])
+                      for d in (0, 1)]
+                total -= 0.05 * math.hypot(v2[0] - v1[0],
+                                           v2[1] - v1[1])
+            if best is None or (picks, total) > best[:2]:
+                best = (picks, total, chosen)
+        if best is None:
+            continue
+        picks, _, chosen = best
+        if picks != q - p - 1:
+            continue
+        pts = [chosen[k] for k in sorted(chosen)]
+        chain = [(p, start)] + [(pt[0], pt[1]) for pt in pts] \
+            + [(q, end)]
+        velocities = [[(b[1][d] - a[1][d]) / (b[0] - a[0])
+                       for d in (0, 1)]
+                      for a, b in zip(chain, chain[1:])]
+        dvs = [math.hypot(b[0] - a[0], b[1] - a[1])
+               for a, b in zip(velocities, velocities[1:])]
+        mean_dev = sum(pt[2] for pt in pts) / len(pts)
+        mean_dv = sum(dvs) / len(dvs) if dvs else 0.0
+        mean_gf = sum(pt[3] for pt in pts) / len(pts)
+        if mean_dev <= 25.0 and mean_dv <= 35.0 \
+                and mean_gf >= 0.75:
+            for k, pt in chosen.items():
+                out[k] = list(pt[1])
+    return out
+
 
 def transform_point(point, homography):
     """Apply a 3x3 homography to one [x, y] point, or return it as is."""
@@ -11788,8 +11924,10 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     # The bridge sees raw candidates, not gated ones: a ball at
     # head height inside a player box fails the proximity gate,
     # and the trajectory check is the evidence that replaces it.
-    linked_ball = bridge_ball_gaps(link_ball_candidates(gated_ball),
-                                   ball_candidates)
+    linked_ball = bridge_ball_gaps(
+        replace_isolated_ball_points(
+            link_ball_candidates(gated_ball), ball_candidates),
+        ball_candidates)
     air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
                   if c.get("air") and linked_ball[i] == c["pos"]}
     # Weak candidates (v64) only reach linked_ball through the
