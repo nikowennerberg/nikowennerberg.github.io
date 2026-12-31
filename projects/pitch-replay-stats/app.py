@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 62
+VERSION = 63
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -239,7 +239,54 @@ def detect_ball_candidates(frame, prev_gray=None):
         out.append({"pos": [x + w / 2, y + h / 2], "score": round(float(score), 3),
                     "gf": round(green_frac, 2), "w": float(w), "h": float(h)})
     out.sort(key=lambda c: -c["score"])
-    return out[:12]
+    out = out[:12]
+    # Dim ball candidates (v63): a ball bouncing out of a crowd
+    # into shadow is mostly dark patterned panels, so at the
+    # brightness floor above only fragments pass and the extent
+    # check rejects them (extent 0.17 to 0.29 on the benchmark
+    # clip). A lower brightness floor recovers the whole blob
+    # (extent 0.33 to 0.53), but it also recovers beige jerseys
+    # and socks, so a dim candidate is emitted only with almost
+    # all grass around it (gf at least 0.80), a wide flat ball
+    # shape, and no normal candidate already at that spot. Dim
+    # candidates carry a low score on purpose: alone they are
+    # weak evidence, and the linker will not build a segment
+    # from them. Their job is to fill a bracketed gap in an
+    # accepted ball path, where bridge_ball_gaps checks them
+    # against the trajectory (v63).
+    dim_mask = cv2.inRange(hsv, np.array([0, 0, 95]),
+                           np.array([180, 90, 255]))
+    dim = []
+    contours, _ = cv2.findContours(dim_mask, cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_SIMPLE)
+    for c in contours:
+        area = cv2.contourArea(c)
+        x, y, w, h = cv2.boundingRect(c)
+        if not (18 * scale ** 2 <= area <= 90 * scale ** 2
+                and 7 * scale <= w <= 17 * scale
+                and 4 * scale <= h <= 11 * scale):
+            continue
+        if w < 1.25 * h or w > 2.4 * h:
+            continue
+        extent = area / max(1, w * h)
+        if extent < 0.32:
+            continue
+        pad = max(6, int(10 * scale), w)
+        surround = green[max(0, y - pad):y + h + pad,
+                         max(0, x - pad):x + w + pad]
+        green_frac = float((surround > 0).mean()) if surround.size else 0
+        if green_frac < 0.80:
+            continue
+        cx, cy = x + w / 2, y + h / 2
+        if any(math.dist([cx, cy], o["pos"]) <= 10 * scale + 4
+               for o in out):
+            continue
+        score = extent * 2 + green_frac * 2 - abs(1 - w / max(h, 1))
+        dim.append({"pos": [cx, cy], "score": round(float(score), 3),
+                    "gf": round(green_frac, 2), "w": float(w),
+                    "h": float(h), "dim": True})
+    dim.sort(key=lambda c: -c["score"])
+    return out + dim[:3]
 
 
 def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
@@ -383,8 +430,13 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
     segment = 0
     accepted_ends = []  # (frame, pos) at both ends of kept segments
     while True:
+        # Dim candidates (v63) never build or join a segment:
+        # in the pool they changed segment selection on a real
+        # clip and cost accepted points. They only fill a
+        # bracketed gap afterwards, in bridge_ball_gaps.
         nodes = [(i, ci, c) for i, cands in enumerate(candidates_per_frame)
-                 for ci, c in enumerate(cands) if (i, ci) not in blocked]
+                 for ci, c in enumerate(cands)
+                 if (i, ci) not in blocked and not c.get("dim")]
         if not nodes:
             break
         by_frame = {}
@@ -476,6 +528,83 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
         accepted_ends.append((nodes[path[-1]][0], nodes[path[-1]][2]["pos"]))
         segment += 1
     return chosen
+
+
+def bridge_ball_gaps(linked, candidates_per_frame):
+    """Fill bracketed gaps in an accepted ball path (v63).
+
+    A ball bouncing into a crowd and back out reverses direction
+    and its candidates in the gap are weak: dim shadow blobs
+    (v63) and one normal candidate the linker scored below the
+    cost of extending the path, so the linker ends one segment
+    before the crowd and starts another after it. Those gap
+    candidates are still real evidence when they lie near the
+    trajectory between the two accepted ends. For a gap of at
+    most five missing sampled frames between accepted points,
+    a gated candidate fills a missing frame only when it sits
+    near the interpolated position (a bounce arc deviates from
+    the straight line, so the tolerance grows toward the middle
+    of the gap), has a mostly grass surround (gf at least
+    0.65, which keeps socks and jersey fragments out), and is
+    wide enough to be the ball blob rather than a sock tip.
+    The whole bridge is accepted only when at least half the
+    missing frames fill, the mean deviation from the line is
+    small, and every step between consecutive points stays
+    plausible. A lone candidate near the line in a long gap is
+    not enough. Positions are never invented: a missing frame
+    with no qualifying candidate stays None. Air candidates do
+    not bridge, their evidence is residual motion, not shape.
+    """
+    out = [list(p) if p else None for p in linked]
+    n = len(out)
+    i = 0
+    while i < n:
+        if out[i] is None:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and out[j] is None:
+            j += 1
+        if j >= n or j - i < 2 or j - i > 6:
+            i = j
+            continue
+        start, end = out[i], out[j]
+        if math.dist(start, end) < 24.0:
+            # A quasi static bracket is a repeating fragment or
+            # spare ball, not a ball moving through occlusion.
+            # On a real clip this guard removed a bridged point
+            # on a player at the frame edge.
+            i = j
+            continue
+        picks = {}
+        deviations = []
+        for k in range(i + 1, j):
+            frac = (k - i) / (j - i)
+            interp = [start[d] + (end[d] - start[d]) * frac
+                      for d in (0, 1)]
+            tol = 26.0 + 4.0 * min(k - i, j - k)
+            best = None
+            for c in candidates_per_frame[k]:
+                if c.get("air") or c.get("gf", 1.0) < 0.65:
+                    continue
+                if c.get("w", 0.0) < 3.5:
+                    continue
+                dist = math.dist(c["pos"], interp)
+                if dist <= tol and (best is None or dist < best[0]):
+                    best = (dist, c["pos"])
+            if best is not None:
+                picks[k] = list(best[1])
+                deviations.append(best[0])
+        missing = j - i - 1
+        if len(picks) * 2 >= missing and deviations \
+                and sum(deviations) / len(deviations) <= 22.0:
+            chain = [(i, start)] + sorted(picks.items()) + [(j, end)]
+            if all(math.dist(b[1], a[1]) <= 55.0 * (b[0] - a[0])
+                   for a, b in zip(chain, chain[1:])):
+                for k, pos in picks.items():
+                    out[k] = pos
+        i = j
+    return out
 
 def transform_point(point, homography):
     """Apply a 3x3 homography to one [x, y] point, or return it as is."""
@@ -11243,7 +11372,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
              "score": c["score"], "gf": c.get("gf", 1.0),
              "w": c.get("w", 1.0) * cand_scale,
              "h": c.get("h", 1.0) * cand_scale,
-             "air": bool(c.get("air"))}
+             "air": bool(c.get("air")), "dim": bool(c.get("dim"))}
             for c in detect_ball_candidates(native, prev_gray_native)])
         prev_gray_native = cv2.cvtColor(native, cv2.COLOR_BGR2GRAY)
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
@@ -11535,7 +11664,11 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     boxes_per_frame = [[p["box"] for p in fr["players"] if p.get("box")]
                        for fr in frames_out]
     gated_ball = gate_ball_candidates(ball_candidates, boxes_per_frame)
-    linked_ball = link_ball_candidates(gated_ball)
+    # The bridge sees raw candidates, not gated ones: a ball at
+    # head height inside a player box fails the proximity gate,
+    # and the trajectory check is the evidence that replaces it.
+    linked_ball = bridge_ball_gaps(link_ball_candidates(gated_ball),
+                                   ball_candidates)
     air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
                   if c.get("air") and linked_ball[i] == c["pos"]}
     for idx, (fr, cand_px, frame_h) in enumerate(
