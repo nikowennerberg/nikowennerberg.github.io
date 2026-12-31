@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 60
+VERSION = 61
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -187,7 +187,7 @@ def detect_ball_candidates(frame, prev_gray=None):
             if patch.size and float(patch.mean()) > 10:
                 score += 1.2
         out.append({"pos": [x + w / 2, y + h / 2], "score": round(float(score), 3),
-                    "gf": round(green_frac, 2)})
+                    "gf": round(green_frac, 2), "w": float(w), "h": float(h)})
     out.sort(key=lambda c: -c["score"])
     return out[:12]
 
@@ -202,6 +202,16 @@ def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
     player box (within 55 px of the feet or the box edge) but not
     inside the box, where socks and jerseys live, and not in the
     upper body. Weak candidates carry a small score penalty.
+    One exception (v61): a weak, wide blob far from every detected
+    player still passes when the same spot holds a candidate in at
+    least six other sampled frames within 25 frames either way.
+    That is a ball held for a throw in by a stationary player the
+    motion based player detector cannot see, so the proximity gate
+    has no box to measure from. Temporal support is evidence the
+    single frame score does not carry, so these candidates get a
+    score bonus and a "supported" tag the linker uses. A spare
+    ball also has support, but it sits in exactly the same spot,
+    so the static drop below still removes it.
     Candidates that sit in the same spot far from every player for
     many frames are a spare ball on the sideline or a pitch
     marking, and are dropped however strong they look. Boxes and
@@ -224,6 +234,21 @@ def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
             best = min(best, math.hypot(dx, dy) + 10.0)
         return best
 
+    def temporal_support(i, pos):
+        # Frames within 25 sampled frames either way that hold a
+        # candidate within 18 px of this spot. Stops at six, which
+        # is all the gate needs to know.
+        support = 0
+        for j in range(max(0, i - 25), min(n, i + 26)):
+            if j == i:
+                continue
+            if any(math.dist(o["pos"], pos) <= 18.0
+                   for o in candidates_per_frame[j]):
+                support += 1
+                if support >= 6:
+                    break
+        return support
+
     gated = []
     for i, cands in enumerate(candidates_per_frame):
         keep = []
@@ -234,6 +259,13 @@ def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
                 keep.append(c)
             elif 16.0 <= d <= 55.0:
                 c["score"] = round(c["score"] - 0.15, 3)
+                keep.append(c)
+            elif (d > 55.0 and c.get("w", 1.0) >= 1.3 * c.get("h", 1.0)
+                    and temporal_support(i, c["pos"]) >= 6):
+                # Held ball with an undetected holder (v61). The
+                # wide blob check keeps tall sock fragments out.
+                c["score"] = round(c["score"] + 0.65, 3)
+                c["supported"] = True
                 keep.append(c)
         gated.append(keep)
     snapshot = [list(frame) for frame in gated]
@@ -269,7 +301,9 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
     as the camera pans. The exception is a segment that connects
     to an already accepted segment within three sampled frames at
     a plausible jump: that is the same ball split by a deflection
-    or occlusion, not a new segment. Paths with fewer than three
+    or occlusion, not a new segment. A quasi static held ball
+    segment of mostly supported candidates is also exempt (v61).
+    Paths with fewer than three
     candidates are always dropped, so a single sock or line
     fragment never
     becomes the ball. Returns a list the same length as the input
@@ -278,68 +312,105 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
     """
     n = len(candidates_per_frame)
     chosen = [None] * n
+    # Blocked candidates, as (frame, index in frame). Blocking a
+    # whole frame (v60) threw away the real ball candidate in a
+    # frame just because a rejected segment had used a different
+    # candidate in that frame.
     blocked = set()
     segment = 0
     accepted_ends = []  # (frame, pos) at both ends of kept segments
     while True:
-        nodes = [(i, c) for i, cands in enumerate(candidates_per_frame)
-                 if i not in blocked for c in cands]
+        nodes = [(i, ci, c) for i, cands in enumerate(candidates_per_frame)
+                 for ci, c in enumerate(cands) if (i, ci) not in blocked]
         if not nodes:
             break
-        best = [c["score"] - 2.4 for _, c in nodes]
-        parent = [None] * len(nodes)
-        for j, (fj, cj) in enumerate(nodes):
-            for i, (fi, ci) in enumerate(nodes[:j]):
-                gap = fj - fi
-                if gap <= 0 or gap > 3:
-                    continue
-                dist = math.dist(cj["pos"], ci["pos"])
-                if dist > max_jump_px * gap:
-                    continue
-                val = best[i] + cj["score"] - 2.4 - dist / 150.0 - 0.2 * (gap - 1)
-                if parent[i] is not None:
-                    pf, pc = nodes[parent[i]]
-                    if fi > pf:
-                        v1 = [(ci["pos"][k] - pc["pos"][k]) / (fi - pf) for k in (0, 1)]
-                        v2 = [(cj["pos"][k] - ci["pos"][k]) / gap for k in (0, 1)]
-                        dv = math.hypot(v2[0] - v1[0], v2[1] - v1[1])
-                        val -= min(2.0, dv / 45.0)
-                if val > best[j]:
-                    best[j] = val; parent[j] = i
-        end = max(range(len(nodes)), key=lambda k: best[k])
-        path = []
-        while end is not None:
-            path.append(end); end = parent[end]
-        path.reverse()
-        if best[path[-1]] <= 0:
+        by_frame = {}
+        for idx, (f, ci, c) in enumerate(nodes):
+            by_frame.setdefault(f, []).append(idx)
+        # Edge state dynamic programming (v61): the velocity change
+        # cost of a step depends on the incoming step, so the best
+        # path ending at a candidate is not one value, it is one
+        # value per incoming candidate. Keeping only the single
+        # best value per candidate (v60) let a high scoring parent
+        # with the wrong velocity steal the path and drop the real
+        # ball prefix. ending[j] holds (parent node, value, prev
+        # state) for every way to reach node j.
+        ending = [[] for _ in nodes]
+        best_ref = None
+        best_val = None
+        for j, (fj, cj_i, cj) in enumerate(nodes):
+            ending[j].append((-1, cj["score"] - 2.4, None))
+            for gap in (1, 2, 3):
+                for i in by_frame.get(fj - gap, []):
+                    fi, ci_i, ci = nodes[i]
+                    dist = math.dist(cj["pos"], ci["pos"])
+                    if dist > max_jump_px * gap:
+                        continue
+                    base = cj["score"] - 2.4 - dist / 150.0 - 0.2 * (gap - 1)
+                    val = None
+                    prev = None
+                    for si, (parent_i, parent_val, _) in enumerate(ending[i]):
+                        cand_val = parent_val + base
+                        if parent_i != -1:
+                            pf, _, pc = nodes[parent_i]
+                            v1 = [(ci["pos"][k] - pc["pos"][k]) / (fi - pf)
+                                  for k in (0, 1)]
+                            v2 = [(cj["pos"][k] - ci["pos"][k]) / gap
+                                  for k in (0, 1)]
+                            dv = math.hypot(v2[0] - v1[0], v2[1] - v1[1])
+                            cand_val -= min(2.0, dv / 45.0)
+                        if val is None or cand_val > val:
+                            val = cand_val
+                            prev = (i, si)
+                    ending[j].append((i, val, prev))
+            for si, (_, val, _) in enumerate(ending[j]):
+                if best_val is None or val > best_val:
+                    best_val = val
+                    best_ref = (j, si)
+        if best_val is None or best_val <= 0:
             break
+        path = []
+        ref = best_ref
+        while ref is not None:
+            node_idx, si = ref
+            path.append(node_idx)
+            ref = ending[node_idx][si][2]
+        path.reverse()
         if len(path) < 3:
             # Too short to be the ball, but a real segment may
-            # still sit behind it. Block and keep looking.
+            # still sit behind it. Block those candidates and
+            # keep looking.
             for k in path:
-                blocked.add(nodes[k][0])
+                blocked.add((nodes[k][0], nodes[k][1]))
             continue
         if segment > 0:
-            first_f, first = nodes[path[0]][0], nodes[path[0]][1]["pos"]
-            last_f, last = nodes[path[-1]][0], nodes[path[-1]][1]["pos"]
+            first_f, first = nodes[path[0]][0], nodes[path[0]][2]["pos"]
+            last_f, last = nodes[path[-1]][0], nodes[path[-1]][2]["pos"]
             connects = any(
                 0 < abs(frame - end_f) <= 3
                 and math.dist(pos, end_pos) <= max_jump_px * abs(frame - end_f)
                 for frame, pos in ((first_f, first), (last_f, last))
                 for end_f, end_pos in accepted_ends)
-            if not connects and (len(path) < 4
+            # A held ball barely moves, so the displacement rule
+            # would reject it. A segment of at least six mostly
+            # supported candidates (v61 gate tag) is exempt: the
+            # temporal support is the evidence instead.
+            supported_seg = (len(path) >= 6 and sum(
+                1 for k in path if nodes[k][2].get("supported"))
+                >= len(path) * 0.6)
+            if not connects and not supported_seg and (len(path) < 4
                                  or math.dist(first, last) < 60.0):
                 # Weak later segment, likely a marking. Block its
-                # frames and keep looking for a real segment.
+                # candidates and keep looking for a real segment.
                 for k in path:
-                    blocked.add(nodes[k][0])
+                    blocked.add((nodes[k][0], nodes[k][1]))
                 continue
         for k in path:
-            frame_i, cand = nodes[k]
+            frame_i, cand_i, cand = nodes[k]
             chosen[frame_i] = list(cand["pos"])
-            blocked.add(frame_i)
-        accepted_ends.append((nodes[path[0]][0], nodes[path[0]][1]["pos"]))
-        accepted_ends.append((nodes[path[-1]][0], nodes[path[-1]][1]["pos"]))
+            blocked.add((frame_i, cand_i))
+        accepted_ends.append((nodes[path[0]][0], nodes[path[0]][2]["pos"]))
+        accepted_ends.append((nodes[path[-1]][0], nodes[path[-1]][2]["pos"]))
         segment += 1
     return chosen
 
@@ -11104,7 +11175,9 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         cand_scale = width / max(native.shape[1], 1)
         ball_candidates.append([
             {"pos": [c["pos"][0] * cand_scale, c["pos"][1] * cand_scale],
-             "score": c["score"], "gf": c.get("gf", 1.0)}
+             "score": c["score"], "gf": c.get("gf", 1.0),
+             "w": c.get("w", 1.0) * cand_scale,
+             "h": c.get("h", 1.0) * cand_scale}
             for c in detect_ball_candidates(native, prev_gray_native)])
         prev_gray_native = cv2.cvtColor(native, cv2.COLOR_BGR2GRAY)
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
