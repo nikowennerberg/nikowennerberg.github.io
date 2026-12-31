@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 66
+VERSION = 67
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -121,6 +121,25 @@ def detect_ball(frame, prev_gray=None, predicted=None, debug=False):
         score += 1.0 if 35 <= area <= 150 else (-1.2 if area > 170 else 0.0)
         if w > 15 or h > 15:
             score -= 0.7
+        # Oversized blob penalty (v67): on real Veo footage a
+        # sideline chair forms a bright blob about 11 by 10 px
+        # in the 960 px frame at two thirds down the frame,
+        # while the real ball blob there is at most about
+        # 7 by 5. The strict detector locked onto the chair
+        # once a predicted position existed, and its point
+        # then blocked the temporally linked ball path from
+        # filling the frame. Ball size grows toward the
+        # bottom of the frame with perspective, so the height
+        # cap grows with depth instead of being one number:
+        # about 5 px at mid frame, 7 px at two thirds down,
+        # 12 px at the bottom, in 960 px frame units. Height
+        # past the cap costs score, it is not a hard reject,
+        # so a genuinely large near ball can still win when
+        # nothing else explains the frame.
+        unit = frame.shape[0] / 540.0
+        h_cap = (3.0 + 9.0 * (cy / max(frame.shape[0], 1)) ** 2) * unit
+        if h > h_cap:
+            score -= 0.8 * (h - h_cap) / unit
         if motion is not None:
             patch = motion[max(0, y):y + h, max(0, x):x + w]
             if patch.size and float(patch.mean()) > 14:
@@ -261,6 +280,20 @@ def detect_ball_candidates(frame, prev_gray=None):
             patch = motion[y:y + h, x:x + w]
             if patch.size and float(patch.mean()) > 10:
                 score += 1.2
+        # Oversized blob penalty (v67), same depth cap as
+        # the strict detector: a sideline chair blob is
+        # about 11 by 10 px in the 960 px frame at two
+        # thirds down, the real ball at most about 7 by 5
+        # there, yet the chair scored like a strong ball
+        # candidate and the linker built segments on it
+        # while the real ball sat unused near centre frame.
+        # Height past the depth cap costs score so the
+        # linker prefers a ball sized path, without a hard
+        # reject that would lose a large near ball.
+        h_960 = h / (2.0 * scale)
+        h_cap = 3.0 + 9.0 * ((y + h / 2) / max(frame.shape[0], 1)) ** 2
+        if h_960 > h_cap:
+            score -= 0.8 * (h_960 - h_cap)
         out.append({"pos": [x + w / 2, y + h / 2], "score": round(float(score), 3),
                     "gf": round(green_frac, 2), "w": float(w), "h": float(h)})
     out.sort(key=lambda c: -c["score"])
@@ -12069,14 +12102,26 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                    and linked_ball[i] == c["pos"]}
     for idx, (fr, cand_px, frame_h) in enumerate(
             zip(frames_out, linked_ball, frame_homographies)):
-        if cand_px is None or fr.get("ball"):
+        if cand_px is None:
             continue
+        # Linked path precedence (v67): a temporally linked
+        # candidate path is stronger evidence than the
+        # single frame strict detector, which locks onto
+        # sideline clutter once a predicted position exists
+        # and then blocked the real linked ball from ever
+        # filling the frame. A linked point that maps on
+        # pitch replaces a strict point. A linked point
+        # that maps off pitch and is not an air or held
+        # frame changes nothing, so the strict point is
+        # only ever replaced by a usable linked one.
         mapped = cv2.perspectiveTransform(
             np.array([[cand_px]], dtype=np.float32), frame_h)[0][0]
         if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
+            if not fr.get("ball"):
+                ball_found_frames += 1
             fr["ball"] = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
             fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
-            ball_found_frames += 1
+            fr.pop("ball_air", None)
         elif idx in air_frames | weak_frames and np.all(np.isfinite(mapped)) \
                 and -200 <= mapped[0] <= PITCH_W + 200 \
                 and -200 <= mapped[1] <= PITCH_H + 200:
@@ -12085,11 +12130,12 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             # position is real, so keep it with the pitch position
             # clipped to the pitch edge and flagged approximate.
             # Possession and pass ownership skip flagged frames.
+            if not fr.get("ball"):
+                ball_found_frames += 1
             fr["ball"] = [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
                           round(float(np.clip(mapped[1], 0, PITCH_H)), 2)]
             fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
             fr["ball_air"] = True
-            ball_found_frames += 1
     tracks = merge_overlapping_tracks(stitch_tracks(tracks))
     tracks = stitch_tracks(tracks)
     tracks, frames_out = clean_and_smooth_tracks(tracks, frames_out)
