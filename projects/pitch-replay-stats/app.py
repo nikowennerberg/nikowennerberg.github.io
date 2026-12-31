@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 61
+VERSION = 62
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -150,7 +150,13 @@ def detect_ball_candidates(frame, prev_gray=None):
     below on their own, weak ones (gf down to 0.50, typical of the
     ball at feet in a crowd) only pass near a player. Single
     candidates are not trusted: the linker below only keeps
-    candidates that form a smooth path. Coordinates are in the
+    candidates that form a smooth path. One more class (v62):
+    a ball in the air against the fence, trees, or stands has a
+    grass surround near zero, so it can never pass the gf floor.
+    It is emitted as an "air" candidate only when it is a wide,
+    flat bright blob (the same half height shape) moving fast
+    against a camera aligned previous frame, so static signs and
+    windows that only move with the pan stay out. Coordinates are in the
     frame passed in, so call this at native or near native
     resolution, not the 960 px processing width.
     """
@@ -159,6 +165,27 @@ def detect_ball_candidates(frame, prev_gray=None):
     green = cv2.inRange(hsv, np.array([32, 35, 25]), np.array([95, 255, 255]))
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     motion = cv2.absdiff(gray, prev_gray) if prev_gray is not None else None
+    # Residual motion against a camera aligned previous frame
+    # (v62). A plain frame difference fires on every sign and
+    # window during a pan. Phase correlation estimates the pan
+    # translation, the previous frame is warped by it, and what
+    # still differs is moving in the scene, like a thrown ball.
+    residual = None
+    if prev_gray is not None and prev_gray.shape == gray.shape:
+        try:
+            shift, response = cv2.phaseCorrelate(
+                np.float32(prev_gray), np.float32(gray))
+            # Low response means the pan estimate is unreliable
+            # (fast Veo pan with zoom): the residual then fires
+            # on cars and spectators, so no air candidates.
+            if response > 0.65 and abs(shift[0]) < frame.shape[1] * 0.1 \
+                    and abs(shift[1]) < frame.shape[0] * 0.1:
+                warp = np.float32([[1, 0, shift[0]], [0, 1, shift[1]]])
+                aligned = cv2.warpAffine(prev_gray, warp,
+                                         (frame.shape[1], frame.shape[0]))
+                residual = cv2.absdiff(gray, aligned)
+        except cv2.error:
+            residual = None
     scale = frame.shape[1] / 1920.0
     out = []
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -180,6 +207,29 @@ def detect_ball_candidates(frame, prev_gray=None):
         surround = green[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad]
         green_frac = float((surround > 0).mean()) if surround.size else 0
         if green_frac < 0.50:
+            # Airborne ball (v62): no grass around it, so the
+            # evidence is shape plus residual motion. Wide and
+            # flat like the ground ball blob, short, away from
+            # the frame edge (the Veo logo and edge players live
+            # there), and moving against the aligned background.
+            # Static background bright blobs (signs, windows)
+            # have low residual and stay out.
+            if residual is None or w < 1.4 * h or h > 8 * scale \
+                    or w < 7 * scale or h < 4.5 * scale:
+                continue
+            margin = 10 * scale
+            if x < margin or y < margin or x + w > frame.shape[1] - margin \
+                    or y + h > frame.shape[0] - margin:
+                continue
+            patch = residual[y:y + h, x:x + w]
+            resid = float(patch.mean()) if patch.size else 0.0
+            if resid < 55.0:
+                continue
+            score = 1.9 + extent + min(1.2, resid / 90.0)
+            out.append({"pos": [x + w / 2, y + h / 2],
+                        "score": round(float(score), 3),
+                        "gf": round(green_frac, 2), "w": float(w),
+                        "h": float(h), "air": True})
             continue
         score = extent * 2 + green_frac * 2 - abs(1 - aspect)
         if motion is not None:
@@ -202,6 +252,14 @@ def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
     player box (within 55 px of the feet or the box edge) but not
     inside the box, where socks and jerseys live, and not in the
     upper body. Weak candidates carry a small score penalty.
+    Air candidates (v62, ball in flight with no grass surround)
+    pass on their residual motion evidence alone, unless they sit
+    inside a player box, where a bright jersey fragment can move
+    the same way, or the same spot holds a candidate in a
+    neighbouring sampled frame. A thrown ball moves tens of
+    pixels per sampled frame, while a building window that only
+    moves with the camera pan stays near its spot and would
+    otherwise link into a fake slow segment.
     One exception (v61): a weak, wide blob far from every detected
     player still passes when the same spot holds a candidate in at
     least six other sampled frames within 25 frames either way.
@@ -255,7 +313,12 @@ def gate_ball_candidates(candidates_per_frame, boxes_per_frame):
         for c in cands:
             d = player_dist(i, c["pos"])
             c = dict(c); c["player_dist"] = round(d, 1)
-            if c.get("gf", 1.0) >= 0.80:
+            if c.get("air") and d >= 16.0 and not any(
+                    math.dist(o["pos"], c["pos"]) <= 18.0
+                    for j in (i - 1, i + 1) if 0 <= j < n
+                    for o in candidates_per_frame[j]):
+                keep.append(c)
+            elif c.get("gf", 1.0) >= 0.80:
                 keep.append(c)
             elif 16.0 <= d <= 55.0:
                 c["score"] = round(c["score"] - 0.15, 3)
@@ -462,7 +525,7 @@ def detect_pass_events(frames):
     owners = []
     for fr in frames:
         owner, best = None, 2.2
-        if fr.get("ball"):
+        if fr.get("ball") and not fr.get("ball_air"):
             for pl in fr.get("players", []):
                 dist = math.dist(pl["pos"], fr["ball"])
                 if dist < best:
@@ -10936,8 +10999,10 @@ def clean_and_smooth_tracks(tracks, frames_out):
     new_frames=[]
     for frame in frames_out:
         players=list(by_time.get(round(frame["t"],2),[]))
-        new_frames.append({"t":frame["t"],"players":players,"ball":frame.get("ball"),
-                           "ball_px":frame.get("ball_px"),"cam_h":frame.get("cam_h")})
+        new_frame={"t":frame["t"],"players":players,"ball":frame.get("ball"),
+                   "ball_px":frame.get("ball_px"),"cam_h":frame.get("cam_h")}
+        if frame.get("ball_air"): new_frame["ball_air"]=True
+        new_frames.append(new_frame)
     return cleaned,new_frames
 
 
@@ -11177,7 +11242,8 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             {"pos": [c["pos"][0] * cand_scale, c["pos"][1] * cand_scale],
              "score": c["score"], "gf": c.get("gf", 1.0),
              "w": c.get("w", 1.0) * cand_scale,
-             "h": c.get("h", 1.0) * cand_scale}
+             "h": c.get("h", 1.0) * cand_scale,
+             "air": bool(c.get("air"))}
             for c in detect_ball_candidates(native, prev_gray_native)])
         prev_gray_native = cv2.cvtColor(native, cv2.COLOR_BGR2GRAY)
         gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
@@ -11468,9 +11534,12 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     # using the raw player boxes from the same sampled frames.
     boxes_per_frame = [[p["box"] for p in fr["players"] if p.get("box")]
                        for fr in frames_out]
-    linked_ball = link_ball_candidates(
-        gate_ball_candidates(ball_candidates, boxes_per_frame))
-    for fr, cand_px, frame_h in zip(frames_out, linked_ball, frame_homographies):
+    gated_ball = gate_ball_candidates(ball_candidates, boxes_per_frame)
+    linked_ball = link_ball_candidates(gated_ball)
+    air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
+                  if c.get("air") and linked_ball[i] == c["pos"]}
+    for idx, (fr, cand_px, frame_h) in enumerate(
+            zip(frames_out, linked_ball, frame_homographies)):
         if cand_px is None or fr.get("ball"):
             continue
         mapped = cv2.perspectiveTransform(
@@ -11478,6 +11547,19 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
             fr["ball"] = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
             fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
+            ball_found_frames += 1
+        elif idx in air_frames and np.all(np.isfinite(mapped)) \
+                and -200 <= mapped[0] <= PITCH_W + 200 \
+                and -200 <= mapped[1] <= PITCH_H + 200:
+            # Ball in the air (v62): the ground homography maps a
+            # ball above the pitch beyond the far line. The image
+            # position is real, so keep it with the pitch position
+            # clipped to the pitch edge and flagged approximate.
+            # Possession and pass ownership skip flagged frames.
+            fr["ball"] = [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
+                          round(float(np.clip(mapped[1], 0, PITCH_H)), 2)]
+            fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
+            fr["ball_air"] = True
             ball_found_frames += 1
     tracks = merge_overlapping_tracks(stitch_tracks(tracks))
     tracks = stitch_tracks(tracks)
@@ -11558,7 +11640,7 @@ def build_result(info, tracks, frames_out, source="demo", landmarks_norm=None) -
                     "width": float(arr[:, 1].max() - arr[:, 1].min()),
                     "length": float(arr[:, 0].max() - arr[:, 0].min()),
                     "line": float(np.percentile(arr[:, 0], 20 if team == 0 else 80))})
-        if frame.get("ball") and pos:
+        if frame.get("ball") and not frame.get("ball_air") and pos:
             nearest = min(frame["players"], key=lambda p: math.dist(p["pos"], frame["ball"]))
             if math.dist(nearest["pos"], frame["ball"]) < 4 and nearest["team"] in (0, 1):
                 possession[nearest["team"]] += 1

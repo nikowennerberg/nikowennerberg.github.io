@@ -313,8 +313,8 @@
         <div class="cat">Focus 1, Sports Analytics</div><h3>Pitch Replay Stats</h3>
         <p><b>Why:</b> I wanted the real analytics professional teams get, for me and my teammates, so we can all improve individual and team stats.</p>
         <p><b>How:</b> Python and OpenCV detect players in match video, landmark calibration and camera motion compensation map them to a 2D pitch, then heatmaps, space control, pass and possession estimates.</p>
-        <p><b>Honest limits:</b> v61 real Veo clip benchmark: ball coverage 42 percent on that clip, up from 0 at v58, tracking coverage 87.6 percent. Pass and possession stats are not proven on Veo yet. No Veo parity claim.</p>
-        <p><b>Latest update:</b> Dec 30, 2026 v61, held ball detection for throw ins plus edge state ball linking, ball coverage 20 to 42 percent on a real Veo clip with all 21 points checked on the ball, 128 tests pass.</p>
+        <p><b>Honest limits:</b> v62 real Veo clip benchmark: ball coverage 56 percent on that clip, up from 0 at v58, tracking coverage 87.6 percent. Pass and possession stats are not proven on Veo yet. No Veo parity claim.</p>
+        <p><b>Latest update:</b> Dec 31, 2026 v62, airborne ball detection through the throw arc, ball coverage 42 to 56 percent on a real Veo clip with all 28 points checked on the ball, 130 tests pass.</p>
         <p><a class="btn primary small" href="#sports">Open demo below</a> <a class="btn small" href="https://github.com/nikowennerberg/nikowennerberg.github.io/tree/main/projects/pitch-replay-stats">Source code</a></p>
       </article>
       <article class="card" style="border:2px solid #f5c518"><span class="wip-badge">Work in progress</span>
@@ -1033,9 +1033,9 @@ draw();
 
 
 <section id="pitch-replay-history" data-group-section="sports" style="max-width:1100px;margin:40px auto;padding:24px">
-<p class="demo-note"><strong>Latest update:</strong> v61 held ball detection and edge state ball linking, ball coverage 42 percent on a real Veo clip, 128 tests pass, still not Veo parity.</p>
+<p class="demo-note"><strong>Latest update:</strong> v62 airborne ball detection, ball coverage 56 percent on a real Veo clip, 130 tests pass, still not Veo parity.</p>
 <h2>Pitch Replay version history</h2>
-<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v61</strong>.</p>
+<p>Built in public, version by version. Each version exists because the previous one failed on real match footage in a specific way. The downloadable source on this page is always the latest tested version, currently <strong>v62</strong>.</p>
 <ol>
 <li><strong>v1, first app:</strong> upload video, click four pitch corners, 2D replay, heatmap, stats. Failed: a 40 minute video was far too slow, and the corners were not even visible in zoomed footage.</li>
 <li><strong>v2, startup fix:</strong> waited for the app before opening the browser and found Python through the Windows launcher. Failed: still corner based, so real footage still could not calibrate.</li>
@@ -1088,6 +1088,7 @@ draw();
 <li><strong>v59, ball detection at near native resolution:</strong> the ball is about 4 px wide at processing width and light grey, not white, on Veo footage. Relaxed candidates at near native resolution, linked into one smooth path, took ball coverage on the benchmark clip from 0 to 18 percent, 8 of 9 points on the ball.</li>
 <li><strong>v60, player proximity gating and multi segment linking:</strong> weak ball candidates at feet in a crowd pass only near a player and outside the player box, static spare balls and markings are rejected, several ball segments per clip are extracted, and link cost includes velocity change. Ball coverage on the benchmark clip rose to 20 percent with all 10 points on or beside the ball. Still not Veo parity: the throw in and the fast break still fail.</li>
 <li><strong>v61, held ball detection and edge state linking:</strong> a ball held for a throw in by a stationary player was invisible to the player proximity gate because the holder has no detected box, so weak wide blobs with temporal support at the same spot now pass with a supported tag, while the static drop still removes spare balls. The linker now keeps one value per incoming candidate, since velocity change cost depends on the incoming step, and a rejected segment blocks only its own candidates instead of whole frames. Ball coverage on the benchmark Veo clip went 20 to 42 percent, 21 of 50 frames, all points checked on or beside the ball. Ball in the air still fails.</li>
+<li><strong>v62, airborne ball detection:</strong> a ball in flight against the fence and trees has no grass around it, so it was never emitted as a candidate. Wide flat bright blobs now pass as air candidates when they move fast against a camera aligned previous frame, with guards for unreliable pan estimates, tiny blobs, static background spots, and player boxes. The throw arc on the benchmark Veo clip is now tracked, ball coverage 42 to 56 percent, 28 of 50 frames, all points checked on the ball. Two other real clips gained no false air points. Ball bouncing into a crowd still fails.</li>
 
 </ol>
 <p>Lesson so far: real footage breaks clean assumptions. Shadows look like players, cameras move, corners leave the frame, and a demo that works on synthetic clips still has to survive a 49 minute match video.</p>
