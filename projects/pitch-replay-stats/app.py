@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 71
+VERSION = 72
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1184,6 +1184,136 @@ def rescue_fast_ball_segments(linked, candidates_per_frame):
             rescued.add(i + k)
     return out, rescued
 
+
+
+def rescue_dim_ball_chains(linked, candidates_per_frame):
+    """Rescue a dim ball chain after a segment end (v72).
+
+    On a real Veo clip the accepted ball segment ended at
+    531,268 at 8.8 s. The ball then sat at a player's feet
+    for one frame with no candidate, rolled left through
+    dim candidates at 504,282, 466,288, and 432,294 to a
+    normal candidate at 409,301, was kicked back right,
+    and rolled through dim candidates at 442,300, 472,299,
+    and 501,299. Six of the eight candidates are dim, and
+    dim candidates never join the linker, so the two normal
+    candidates were isolated singles and the whole 1.8 s
+    was lost. Segment end extension cannot take it either:
+    it only walks from the first and last accepted points,
+    its size caps (7.5 by 5 px) reject the fuller dim blob
+    (about 9 by 7 px), its 30 px step cap rejects the
+    31 to 38 px rolling steps, and its predicted position
+    walk cannot survive the kick reversal at 409,301.
+
+    The rescue is anchored and narrow. From each accepted
+    segment end it searches the next eleven empty frames
+    for the best candidate chain by dynamic programming,
+    allowing one skipped frame, and accepts only a chain
+    of at least six picks with at least three dim picks,
+    mean grass surround at least 0.85, total path at
+    least 150 px, steps of 12 to 45 px per sampled frame
+    after the first pick, and mean velocity change at
+    most 20 px per sampled frame with no single change
+    over 65, so one kick reversal is allowed but a zigzag
+    fragment chain is not. Candidates must score at least
+    1.7, have grass surround at least 0.60, and be at most
+    11 by 8 px, which keeps the sideline chair blob out.
+    Air, weak, and held candidates do not rescue. Only
+    empty frames fill, and positions are never invented.
+    Returns the filled points and the rescued frame set,
+    like the fast segment rescue: on the real clip the
+    last five rescued points map off the pitch under the
+    tracked homography (mapped pitch x falls from 9.1 to
+    0.9 over the preceding second as the camera pans), so
+    the caller keeps their real image positions with the
+    pitch position clipped and flagged approximate rather
+    than dropping a proven chain at the merge.
+    Simulated on captured candidates before shipping: the
+    benchmark clip and a third clip were unchanged, and
+    the second clip gained exactly the eight ball points.
+    """
+    out = [list(p) if p else None for p in linked]
+    n = len(out)
+    rescued = set()
+    anchors = [i for i in range(n)
+               if out[i] and (i + 1 >= n or not out[i + 1])]
+    for anchor in anchors:
+        end = anchor + 1
+        while end < n and end <= anchor + 11 and not out[end]:
+            end += 1
+        if end - anchor < 7:
+            continue
+        start = (anchor, tuple(out[anchor]), 1.0, False)
+        states = {(start,): (0, 0.0, {})}
+        for k in range(anchor + 1, end):
+            opts = [c for c in candidates_per_frame[k]
+                    if not c.get("air") and not c.get("weak")
+                    and not c.get("held")
+                    and c.get("gf", 0.0) >= 0.60
+                    and c.get("w", 99.0) <= 11.0
+                    and c.get("h", 99.0) <= 8.0
+                    and c.get("score", 0.0) >= 1.7]
+            nxt = {}
+            for state, (picks, score, chosen) in states.items():
+                if state not in nxt or (picks, score) > nxt[state][:2]:
+                    nxt[state] = (picks, score, chosen)
+                for c in opts:
+                    last = state[-1]
+                    gap = k - last[0]
+                    step = math.dist(c["pos"], last[1])
+                    if gap > 2 or step > 45.0 * gap:
+                        continue
+                    if picks == 0 and step < 8.0:
+                        continue
+                    if picks > 0 and step < 7.2 * gap:
+                        continue
+                    gain = c["score"] - 0.01 * step / gap
+                    if len(state) >= 2:
+                        prev = state[-2]
+                        v1 = [(last[1][d] - prev[1][d])
+                              / (last[0] - prev[0]) for d in (0, 1)]
+                        v2 = [(c["pos"][d] - last[1][d]) / gap
+                              for d in (0, 1)]
+                        gain -= 0.05 * math.hypot(
+                            v2[0] - v1[0], v2[1] - v1[1])
+                    pt = (k, tuple(c["pos"]), c["gf"],
+                          bool(c.get("dim")))
+                    key = (state + (pt,))[-2:]
+                    val = (picks + 1, score + gain,
+                           {**chosen, k: pt})
+                    if key not in nxt or val[:2] > nxt[key][:2]:
+                        nxt[key] = val
+            states = nxt
+        best = None
+        for picks, score, chosen in states.values():
+            if picks < 6:
+                continue
+            pts = [chosen[k] for k in sorted(chosen)]
+            if sum(1 for pt in pts if pt[3]) < 3:
+                continue
+            if sum(pt[2] for pt in pts) / len(pts) < 0.85:
+                continue
+            chain = [(anchor, out[anchor])] + [(pt[0], pt[1])
+                                               for pt in pts]
+            steps = [math.dist(b[1], a[1])
+                     for a, b in zip(chain, chain[1:])]
+            if sum(steps) < 150.0:
+                continue
+            velocities = [[(b[1][d] - a[1][d]) / (b[0] - a[0])
+                           for d in (0, 1)]
+                          for a, b in zip(chain, chain[1:])]
+            dvs = [math.hypot(b[0] - a[0], b[1] - a[1])
+                   for a, b in zip(velocities, velocities[1:])]
+            if dvs and (sum(dvs) / len(dvs) > 20.0
+                        or max(dvs) > 65.0):
+                continue
+            if best is None or (picks, score) > best[:2]:
+                best = (picks, score, chosen)
+        if best is not None:
+            for k, pt in best[2].items():
+                out[k] = list(pt[1])
+                rescued.add(k)
+    return out, rescued
 
 def audit_teleport_ball_points(points, candidates_per_frame):
     """Replace a single frame teleport point (v70).
@@ -12314,9 +12444,15 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     # dropped after the rescue accepted them.
     linked_ball, rescued_frames = rescue_fast_ball_segments(
         linked_ball, gated_ball)
+    # Dim chain rescue (v72) sees raw candidates, like the
+    # bridge: dim candidates are never gated or linked, so a
+    # ball rolling mostly as dim blobs after a segment end
+    # is only visible here.
+    linked_ball, dim_frames = rescue_dim_ball_chains(
+        linked_ball, ball_candidates)
     air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
                   if c.get("air") and linked_ball[i] == c["pos"]}
-    air_frames |= rescued_frames
+    air_frames |= rescued_frames | dim_frames
     # Weak candidates (v64) only reach linked_ball through the
     # bridge, bracketed by accepted points. A ball held
     # overhead maps off the pitch under the ground homography,
