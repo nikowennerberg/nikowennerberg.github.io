@@ -9016,3 +9016,48 @@ def test_ball_teleport_point_replaced_by_midpoint_candidate():
     unsettled = [[500, 273], [232, 238], [560, 259]]
     assert audit_teleport_ball_points(
         unsettled, [[], [], []])[1] == [232, 238]
+
+
+def test_ball_fast_segment_rescue_fills_only_empty_frames():
+    from app import rescue_fast_ball_segments
+    # On a real clip the ball showed at 531,228 then 490,232
+    # then 459,246 in consecutive sampled frames, steps 42
+    # and 33 px, mean grass surround 0.83, and the linker
+    # lost it: its dynamic programming pruned the path
+    # through the weak middle candidate, and a later segment
+    # needs four candidates (v71).
+    cands = [[] for _ in range(8)]
+    cands[1] = [{"pos": [531, 228], "score": 2.97, "gf": 0.99}]
+    cands[2] = [{"pos": [490, 232], "score": 2.28, "gf": 0.51}]
+    cands[3] = [{"pos": [459, 246], "score": 3.44, "gf": 0.99}]
+    out, rescued = rescue_fast_ball_segments([None] * 8, cands)
+    assert out[1] == [531, 228] and out[2] == [490, 232]
+    assert out[3] == [459, 246]
+    assert rescued == {1, 2, 3}
+    # A frame with an accepted point is never overwritten,
+    # and a triple touching it does not rescue at all.
+    linked = [None, [500, 240], None, None,
+              None, None, None, None]
+    out2, rescued2 = rescue_fast_ball_segments(linked, cands)
+    assert out2 == linked and rescued2 == set()
+    # A shoe chain averaging grass surround about 0.70 does
+    # not rescue, however fast and smooth it is.
+    shoe = [[] for _ in range(5)]
+    shoe[1] = [{"pos": [531, 228], "score": 3.2, "gf": 0.70}]
+    shoe[2] = [{"pos": [490, 232], "score": 3.2, "gf": 0.68}]
+    shoe[3] = [{"pos": [459, 246], "score": 3.2, "gf": 0.72}]
+    out3, rescued3 = rescue_fast_ball_segments([None] * 5, shoe)
+    assert all(p is None for p in out3) and rescued3 == set()
+    # A slow triple is a marking drifting with the pan, not
+    # a fast ball, and a sharp direction change is not one
+    # either.
+    slow = [[] for _ in range(5)]
+    for i in range(3):
+        slow[1 + i] = [{"pos": [400 + 10 * i, 250],
+                        "score": 3.2, "gf": 0.95}]
+    assert rescue_fast_ball_segments([None] * 5, slow)[1] == set()
+    kink = [[] for _ in range(5)]
+    kink[1] = [{"pos": [531, 228], "score": 3.2, "gf": 0.95}]
+    kink[2] = [{"pos": [490, 232], "score": 3.2, "gf": 0.95}]
+    kink[3] = [{"pos": [490, 280], "score": 3.2, "gf": 0.95}]
+    assert rescue_fast_ball_segments([None] * 5, kink)[1] == set()

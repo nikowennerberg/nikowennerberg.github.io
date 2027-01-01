@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 70
+VERSION = 71
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1101,6 +1101,88 @@ def extend_ball_segment_ends(linked, candidates_per_frame):
             for frame_i, cand in picks:
                 out[frame_i] = list(cand["pos"])
     return out
+
+
+def rescue_fast_ball_segments(linked, candidates_per_frame):
+    """Rescue a fast three frame ball segment (v71).
+
+    On a real Veo clip the ball showed at 531,228 then
+    490,232 then 459,246 in consecutive sampled frames,
+    steps of 42 and 33 px, mean grass surround 0.83, before
+    it reached a crowd and settled. The linker never
+    accepted it, for two stacked reasons. Its dynamic
+    programming keeps only the best state per incoming
+    candidate, so the three candidate path through the weak
+    middle candidate (score 2.28) was pruned by a two
+    candidate path starting at a strong candidate, and the
+    strong end candidate was then blocked as a single. And
+    a later segment needs four candidates, which a ball in
+    flight for three sampled frames cannot supply.
+    Widening the dynamic programming to keep length buckets
+    was simulated first and rejected: it surfaced smooth
+    shoe chains on the benchmark clip and changed segment
+    selection on a third clip, trading proven points for
+    unproven ones.
+
+    The rescue is narrow instead. It runs after linking,
+    bridging, and extension, fills only frames with no
+    accepted point, and accepts a triple only when the
+    frames are consecutive, every step is 20 to 70 px, the
+    displacement is at least 60 px, mean grass surround is
+    at least 0.80, and the velocity change is at most
+    25 px per sampled frame. That is a ball in flight or
+    rolling fast: a pitch marking drifts slowly with the
+    pan, and a shoe chain averages grass surround about
+    0.70 because a shoe sits against a leg. Dim, weak, and
+    held candidates do not rescue, like the linker.
+    Triples are taken best score first and never overlap.
+    Returns the filled points and the set of rescued frame
+    indexes, so the caller can flag points that map off
+    the pitch: a ball above the ground plane maps beyond
+    the far line under the ground homography, like an
+    airborne ball.
+    """
+    out = [list(p) if p else None for p in linked]
+    n = len(out)
+    triples = []
+    for i in range(n - 2):
+        if any(out[i + k] for k in range(3)):
+            continue
+        pools = [[c for c in candidates_per_frame[i + k]
+                  if not c.get("dim") and not c.get("weak")
+                  and not c.get("held")
+                  and "gf" in c]
+                 for k in range(3)]
+        for a in pools[0]:
+            for b in pools[1]:
+                step1 = math.dist(a["pos"], b["pos"])
+                if not 20.0 <= step1 <= 70.0:
+                    continue
+                for c in pools[2]:
+                    step2 = math.dist(b["pos"], c["pos"])
+                    if not 20.0 <= step2 <= 70.0:
+                        continue
+                    if math.dist(a["pos"], c["pos"]) < 60.0:
+                        continue
+                    if sum(x["gf"] for x in (a, b, c)) / 3 < 0.80:
+                        continue
+                    v1 = [b["pos"][k] - a["pos"][k] for k in (0, 1)]
+                    v2 = [c["pos"][k] - b["pos"][k] for k in (0, 1)]
+                    dv = math.hypot(v2[0] - v1[0], v2[1] - v1[1])
+                    if dv > 25.0:
+                        continue
+                    score = sum(x["score"] for x in (a, b, c)) \
+                        - 0.05 * dv
+                    triples.append((score, i, (a, b, c)))
+    triples.sort(key=lambda t: -t[0])
+    rescued = set()
+    for _, i, cands in triples:
+        if any(out[i + k] for k in range(3)):
+            continue
+        for k, cand in enumerate(cands):
+            out[i + k] = list(cand["pos"])
+            rescued.add(i + k)
+    return out, rescued
 
 
 def audit_teleport_ball_points(points, candidates_per_frame):
@@ -12223,8 +12305,18 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                 link_ball_candidates(gated_ball), ball_candidates),
             ball_candidates),
         ball_candidates)
+    # Fast segment rescue (v71) sees gated candidates, like
+    # the linker, and fills only frames still empty. Rescued
+    # frames join the air frames below: a fast ball above
+    # the ground plane maps off the pitch under the ground
+    # homography, and on a real clip two of the three
+    # rescued points mapped beyond the far line and were
+    # dropped after the rescue accepted them.
+    linked_ball, rescued_frames = rescue_fast_ball_segments(
+        linked_ball, gated_ball)
     air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
                   if c.get("air") and linked_ball[i] == c["pos"]}
+    air_frames |= rescued_frames
     # Weak candidates (v64) only reach linked_ball through the
     # bridge, bracketed by accepted points. A ball held
     # overhead maps off the pitch under the ground homography,
