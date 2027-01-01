@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 69
+VERSION = 70
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1100,6 +1100,57 @@ def extend_ball_segment_ends(linked, candidates_per_frame):
         if mean_gf >= 0.65 and mean_dv <= 20.0:
             for frame_i, cand in picks:
                 out[frame_i] = list(cand["pos"])
+    return out
+
+
+def audit_teleport_ball_points(points, candidates_per_frame):
+    """Replace a single frame teleport point (v70).
+
+    On a real clip the settled ball was accepted either
+    side of two frames where a shoe segment, or the strict
+    detector, reported a bright shoe about 200 px away:
+    the ball at 510,261, then 316,340, then 506,263 in
+    consecutive sampled frames. No ball moves 100 px in
+    one sampled frame and back the next while its
+    neighbours sit within 30 px of each other, so the
+    middle point is false however strong it scored. The
+    real ball in those frames was a dim candidate the
+    linker cannot use, sitting within a few px of the
+    neighbour midpoint, so the audit replaces the
+    teleport with the best candidate near that midpoint
+    (grass surround at least 0.55, within 26 px, air
+    candidates excluded since their evidence is motion),
+    or drops the frame to None when no candidate sits
+    there. Positions are never invented.
+
+    The audit runs on the merged on pitch points, not the
+    linked list: the linked list still holds off pitch
+    points that the merge drops, and auditing it churned
+    real points on a third clip where clutter segments
+    interleave frame by frame. Neighbour checks use the
+    original points, so one audit never cascades into
+    the next frame. A fast ball is safe: its neighbours
+    are far apart, and a genuine flight step on the
+    benchmark clip is at most 47 px, well under the
+    100 px teleport floor.
+    """
+    out = [list(p) if p else None for p in points]
+    for i in range(1, len(points) - 1):
+        before, point, after = points[i - 1], points[i], points[i + 1]
+        if not (before and point and after):
+            continue
+        if math.dist(before, after) > 30.0:
+            continue
+        if math.dist(point, before) < 100.0 \
+                or math.dist(point, after) < 100.0:
+            continue
+        mid = [(before[d] + after[d]) / 2 for d in (0, 1)]
+        options = [(c.get("score", 0.0) - 0.04 * math.dist(c["pos"], mid), c)
+                   for c in candidates_per_frame[i]
+                   if not c.get("air") and c.get("gf", 1.0) >= 0.55
+                   and math.dist(c["pos"], mid) <= 26.0]
+        out[i] = list(max(options, key=lambda o: o[0])[1]["pos"]) \
+            if options else None
     return out
 
 
@@ -12220,6 +12271,30 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                           round(float(np.clip(mapped[1], 0, PITCH_H)), 2)]
             fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
             fr["ball_air"] = True
+    # Teleport audit (v70) on the merged on pitch points:
+    # a single frame point 100 px or more from settled
+    # neighbours on both sides is a shoe, not the ball.
+    # The replacement candidate must still map on pitch,
+    # otherwise the frame drops to no ball.
+    audited = audit_teleport_ball_points(
+        [fr.get("ball_px") for fr in frames_out], ball_candidates)
+    for fr, cand_px, frame_h in zip(frames_out, audited,
+                                    frame_homographies):
+        if cand_px == fr.get("ball_px"):
+            continue
+        fr["ball"] = None
+        fr["ball_px"] = None
+        fr.pop("ball_air", None)
+        if cand_px is None:
+            continue
+        mapped = cv2.perspectiveTransform(
+            np.array([[cand_px]], dtype=np.float32), frame_h)[0][0]
+        if 0 <= mapped[0] <= PITCH_W and 0 <= mapped[1] <= PITCH_H:
+            fr["ball"] = [round(float(mapped[0]), 2),
+                          round(float(mapped[1]), 2)]
+            fr["ball_px"] = [round(float(cand_px[0]), 1),
+                             round(float(cand_px[1]), 1)]
+    ball_found_frames = sum(1 for fr in frames_out if fr.get("ball"))
     tracks = merge_overlapping_tracks(stitch_tracks(tracks))
     tracks = stitch_tracks(tracks)
     tracks, frames_out = clean_and_smooth_tracks(tracks, frames_out)
