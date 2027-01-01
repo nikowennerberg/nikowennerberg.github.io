@@ -1,0 +1,2754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAT 800 Math Studio — Hard Practice &amp; Desmos</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <style>
+    :root {
+      --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    html, body {
+      font-family: var(--font-sans);
+      background: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+    }
+    .mono { font-family: var(--font-mono); }
+    .math-frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      margin: 0 2px;
+      line-height: 1.05;
+      font-size: 0.9em;
+    }
+    .math-frac > span:first-child {
+      border-bottom: 1.5px solid currentColor;
+      padding: 0 3px 1px;
+    }
+    .math-frac > span:last-child {
+      padding: 1px 3px 0;
+    }
+    /* Custom scrollbar for sleek side panes */
+    .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    .thin-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Celebration SVG Animations */
+    @keyframes popIn {
+      0% { transform: scale(0.8); opacity: 0; }
+      70% { transform: scale(1.05); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.88); opacity: 0.7; }
+      100% { transform: scale(1.22); opacity: 0; }
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .anim-pop { animation: popIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .anim-float { animation: floatSlow 3s ease-in-out infinite; }
+    .anim-ring { transform-origin: 140px 100px; animation: pulseRing 2.2s ease-out infinite; }
+    .anim-spin-slow { transform-origin: 140px 100px; animation: spinSlow 24s linear infinite; }
+
+    /* Slider styling for Desmos */
+    input[type="range"].desmos-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      outline: none;
+    }
+    input[type="range"].desmos-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #2563eb;
+      border: 2px solid #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-sm">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
+      <!-- Left: Brand + Section Filter -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white font-extrabold text-xs flex items-center justify-center shadow-sm tracking-tight">800</div>
+          <div class="hidden sm:block leading-tight">
+            <div class="text-sm font-bold text-slate-900">SAT Math Studio</div>
+            <div class="text-[11px] text-slate-500 font-medium">Hard 700–800 Drill</div>
+          </div>
+        </div>
+
+        <div class="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+        <!-- Section dropdown -->
+        <label for="sectionFilter" class="sr-only">SAT Math Section</label>
+        <select id="sectionFilter" class="text-xs sm:text-sm font-medium bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+          <option value="ALL">All Sections (40)</option>
+          <option value="Algebra">Algebra (10)</option>
+          <option value="Advanced Math">Advanced Math (10)</option>
+          <option value="Problem-Solving and Data Analysis">Problem-Solving &amp; Data (10)</option>
+          <option value="Geometry and Trigonometry">Geometry &amp; Trig (10)</option>
+        </select>
+      </div>
+
+      <!-- Center: Daily Stats & Timer -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="todayCountPill" class="flex items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-indigo-800" title="Daily question goal progress">
+          <span class="relative flex items-center justify-center w-5 h-5">
+            <svg class="w-5 h-5 -rotate-90" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9.5" fill="none" stroke="#c7d2fe" stroke-width="2.5"></circle>
+              <circle id="goalRing" cx="12" cy="12" r="9.5" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-dasharray="59.69" stroke-dashoffset="59.69" stroke-linecap="round"></circle>
+            </svg>
+            <span class="absolute inset-0 flex items-center justify-center text-[8px] font-extrabold text-indigo-700">Q</span>
+          </span>
+          <span id="todayCountText" class="mono">0 / 10 Qs</span>
+        </div>
+
+        <button id="timerToggleBtn" type="button" class="hidden sm:flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 transition cursor-pointer" title="Click to pause or resume study timer">
+          <span id="timerIcon" class="text-[9px] font-bold">||</span>
+          <span id="timerDisplay" class="mono">00:00</span>
+        </button>
+
+        <button id="streakBtn" type="button" class="flex items-center gap-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg px-2.5 py-1 text-xs font-bold text-amber-700 transition cursor-pointer" title="Daily goal streak">
+          <span>🔥</span>
+          <span id="streakDisplay">0d</span>
+        </button>
+      </div>
+
+      <!-- Right: View Tabs + Goal Settings -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <nav class="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200" aria-label="Primary views">
+          <button id="tabPractice" type="button" class="px-2.5 py-1 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-sm cursor-pointer">Practice</button>
+          <button id="tabConcepts" type="button" class="px-2.5 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 cursor-pointer">Concepts</button>
+        </nav>
+        <button id="openSettingsBtn" type="button" class="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer" title="Daily goal &amp; settings" aria-label="Open daily goal settings">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto">
+
+    <!-- PRACTICE VIEW (SPLIT PANE: PROBLEM + DESMOS) -->
+    <section id="practiceView" class="flex flex-col lg:flex-row min-h-[calc(100vh-3.5rem)]">
+
+      <!-- LEFT PANE: Problem Area -->
+      <div class="w-full lg:w-[46%] xl:w-[44%] border-b lg:border-b-0 lg:border-r border-slate-200 bg-white flex flex-col">
+        <!-- Question Progress Strip -->
+        <div class="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2">
+            <span id="qIndexBadge" class="text-xs font-bold bg-slate-900 text-white px-2 py-0.5 rounded">Q 1 / 20</span>
+            <span id="qDomainBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Algebra</span>
+            <span id="qStatusBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">Unseen</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="prevBtn" type="button" class="text-xs font-medium px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer" title="Previous question">&larr; Prev</button>
+            <button id="moreQsBtn" type="button" class="text-xs font-semibold px-2 py-1 rounded border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 cursor-pointer" title="Generate 10 fresh hard SAT problems">+ 10 More</button>
+            <button id="shuffleBtn" type="button" class="text-xs font-medium px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer" title="Shuffle order">Shuffle</button>
+            <button id="nextTopBtn" type="button" class="text-xs font-medium px-2 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer" title="Next question">Next &rarr;</button>
+          </div>
+        </div>
+
+        <!-- Question Body -->
+        <div class="flex-1 p-4 sm:p-6 overflow-y-auto thin-scroll space-y-5">
+          <!-- Concept Tag -->
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 text-xs text-slate-500">
+              <span class="font-semibold text-slate-700">SAT Concept:</span>
+              <span id="qSkillText" class="font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">Systems of two linear equations</span>
+            </div>
+            <span class="text-[11px] font-bold tracking-wide uppercase text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">Hard &bull; 700–800</span>
+          </div>
+
+          <!-- Stem + Optional Diagram -->
+          <div id="qStem" class="text-[15px] sm:text-base leading-relaxed text-slate-900 font-medium space-y-3"></div>
+          <div id="qDiagramWrap" class="hidden flex justify-center py-2"></div>
+
+          <!-- Answer Area (MC or SPR) -->
+          <div id="answerArea" class="space-y-2.5 pt-1"></div>
+
+          <!-- Action Buttons -->
+          <div class="flex flex-wrap items-center gap-2 pt-2">
+            <button id="checkBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer">
+              Check Answer
+            </button>
+            <button id="desmosHintBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs sm:text-sm font-semibold transition cursor-pointer flex items-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+              Load in Desmos
+            </button>
+            <button id="nextBtn" type="button" class="hidden px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-sm transition cursor-pointer ml-auto">
+              Next Question &rarr;
+            </button>
+          </div>
+
+          <!-- Feedback Panel (Concept Review if RIGHT / Walkthrough if WRONG) -->
+          <div id="feedbackCard" class="hidden rounded-xl border p-4 sm:p-5 space-y-3 transition-all"></div>
+        </div>
+
+        <!-- Bottom subtle tip / question navigator dots -->
+        <div class="px-4 sm:px-6 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+          <div id="qDots" class="flex items-center gap-1 overflow-x-auto thin-scroll max-w-[72%] py-0.5"></div>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">Shortcuts: A–D select &bull; Enter check &bull; N next</span>
+        </div>
+      </div>
+
+      <!-- RIGHT PANE: Built-In Desmos-Style Calculator -->
+      <div id="desmosPane" class="w-full lg:w-[54%] xl:w-[56%] flex flex-col bg-slate-100 min-h-[540px] lg:min-h-0">
+        <!-- Desmos Header Bar -->
+        <div class="bg-[#2b2b2b] text-white px-3 py-2 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              <span class="text-sm font-bold tracking-tight">Desmos</span>
+              <span class="text-[11px] text-slate-400 hidden sm:inline">Built-in SAT Calculator</span>
+            </div>
+            <div class="flex bg-[#3b3b3b] rounded-md p-0.5 ml-2">
+              <button id="calcTabGraph" type="button" class="px-2.5 py-0.5 text-xs font-semibold rounded bg-[#525252] text-white cursor-pointer">Graphing</button>
+              <button id="calcTabSci" type="button" class="px-2.5 py-0.5 text-xs font-semibold rounded text-slate-300 hover:text-white cursor-pointer">Scientific</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="toggleKeypadBtn" type="button" class="text-xs px-2 py-1 rounded bg-[#3b3b3b] hover:bg-[#4b4b4b] text-slate-200 cursor-pointer">Keypad</button>
+            <button id="clearGraphBtn" type="button" class="text-xs px-2 py-1 rounded bg-[#3b3b3b] hover:bg-rose-700 text-slate-200 cursor-pointer">Clear</button>
+          </div>
+        </div>
+
+        <!-- GRAPHING MODE -->
+        <div id="graphMode" class="flex-1 flex flex-col md:flex-row min-h-[460px] relative overflow-hidden">
+          <!-- Expression Sidebar -->
+          <div class="w-full md:w-[270px] xl:w-[300px] bg-white border-b md:border-b-0 md:border-r border-slate-300 flex flex-col max-h-[230px] md:max-h-none">
+            <div class="px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Expressions</span>
+              <button id="addExprBtn" type="button" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-0.5 rounded hover:bg-indigo-50 cursor-pointer">+ Add</button>
+            </div>
+            <div id="exprList" class="flex-1 overflow-y-auto thin-scroll divide-y divide-slate-200"></div>
+            <div class="p-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 leading-snug">
+              Supports <code class="mono bg-slate-200/70 px-1 rounded">y=...</code>, <code class="mono bg-slate-200/70 px-1 rounded">ax+by=c</code>, circles, <code class="mono bg-slate-200/70 px-1 rounded">a=3</code> sliders, and arithmetic.
+            </div>
+          </div>
+
+          <!-- Canvas Area -->
+          <div class="flex-1 relative bg-white min-h-[300px] select-none overflow-hidden">
+            <canvas id="graphCanvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+
+            <!-- Zoom Controls -->
+            <div class="absolute top-3 right-3 flex flex-col bg-white/95 border border-slate-300 rounded-lg shadow-sm overflow-hidden">
+              <button id="zoomInBtn" type="button" class="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 font-bold text-lg border-b border-slate-200 cursor-pointer" title="Zoom in">+</button>
+              <button id="zoomOutBtn" type="button" class="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 font-bold text-lg border-b border-slate-200 cursor-pointer" title="Zoom out">&minus;</button>
+              <button id="zoomHomeBtn" type="button" class="w-8 h-8 flex items-center justify-center text-slate-700 hover:bg-slate-100 text-xs font-bold cursor-pointer" title="Reset view">⌂</button>
+            </div>
+
+            <!-- Grid Toggle -->
+            <button id="toggleGridBtn" type="button" class="absolute top-3 left-3 px-2 py-1 rounded-md bg-white/90 border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 shadow-sm cursor-pointer">
+              Grid: On
+            </button>
+
+            <!-- Live Coordinate Readout -->
+            <div id="coordTooltip" class="hidden absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-slate-900/90 text-white text-xs mono pointer-events-none shadow-md"></div>
+
+            <!-- Intersections chip -->
+            <div id="intersectBar" class="hidden absolute bottom-3 right-3 max-w-[65%] flex flex-wrap gap-1 justify-end pointer-events-none"></div>
+          </div>
+        </div>
+
+        <!-- SCIENTIFIC MODE -->
+        <div id="sciMode" class="hidden flex-1 bg-slate-50 p-4 flex flex-col gap-3 overflow-y-auto thin-scroll">
+          <div class="max-w-md w-full mx-auto bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div class="p-4 bg-slate-900 text-white space-y-1">
+              <div class="flex items-center justify-between text-[11px] text-slate-400">
+                <span>Scientific Evaluator</span>
+                <button id="degRadBtn" type="button" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer">DEG</button>
+              </div>
+              <input id="sciInput" type="text" placeholder="Type e.g. sqrt(8^2 + 15^2)" class="w-full bg-transparent text-lg mono text-white placeholder-slate-500 focus:outline-none" />
+              <div id="sciOutput" class="text-right text-2xl font-bold mono text-emerald-400 min-h-[2rem]">0</div>
+            </div>
+            <div id="sciButtons" class="grid grid-cols-5 gap-1.5 p-3 bg-slate-100"></div>
+          </div>
+          <div class="max-w-md w-full mx-auto">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">History</span>
+              <button id="clearSciHistBtn" type="button" class="text-[11px] text-slate-500 hover:text-rose-600 cursor-pointer">Clear</button>
+            </div>
+            <div id="sciHistory" class="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 text-xs mono max-h-40 overflow-y-auto">
+              <div class="p-3 text-slate-400 font-sans text-center">Calculations appear here.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- On-screen Math Keypad Drawer -->
+        <div id="mathKeypad" class="hidden bg-slate-200 border-t border-slate-300 p-2">
+          <div class="max-w-2xl mx-auto grid grid-cols-7 sm:grid-cols-10 gap-1" id="keypadGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONCEPTS & PROGRESS VIEW -->
+    <section id="conceptsView" class="hidden p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+      <!-- Summary KPI Row -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500">Overall Accuracy</div>
+          <div id="kpiAccuracy" class="text-2xl font-extrabold text-slate-900 mt-1">—</div>
+          <div id="kpiAttempted" class="text-xs text-slate-500 mt-0.5">0 of 20 attempted</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500">Completed Today</div>
+          <div id="kpiToday" class="text-2xl font-extrabold text-indigo-600 mt-1">0</div>
+          <div id="kpiTodayTime" class="text-xs text-slate-500 mt-0.5">0m studied today</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500">Daily Goal Streak</div>
+          <div id="kpiStreak" class="text-2xl font-extrabold text-amber-600 mt-1">0 days</div>
+          <div id="kpiGoalStatus" class="text-xs text-slate-500 mt-0.5">Goal: 15 min/day</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500">Projected Target</div>
+          <div id="kpiProjected" class="text-2xl font-extrabold text-emerald-600 mt-1">—</div>
+          <div class="text-xs text-slate-500 mt-0.5">Based on hard-tier accuracy</div>
+        </div>
+      </div>
+
+      <!-- Domain Mastery + 7-Day Activity -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">Mastery by SAT Math Domain</h2>
+            <button id="practiceMissedBtn" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer">Practice Missed</button>
+          </div>
+          <div id="domainBars" class="space-y-3.5"></div>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Questions per Day (Last 7 Days)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Star marks days you hit your question goal.</p>
+          </div>
+          <div id="weeklyChart" class="mt-4 h-44 flex items-end justify-between gap-2 pt-6"></div>
+        </div>
+      </div>
+
+      <!-- Detailed SAT Concept Table -->
+      <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">SAT Concept Tracker</h2>
+            <p class="text-xs text-slate-500">Every problem is mapped to its official Digital SAT skill category.</p>
+          </div>
+          <button id="backToPracticeBtn" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">Back to Practice</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+              <tr>
+                <th class="px-5 py-3 font-semibold">SAT Concept / Skill</th>
+                <th class="px-4 py-3 font-semibold">Domain</th>
+                <th class="px-4 py-3 font-semibold text-center">Attempted</th>
+                <th class="px-4 py-3 font-semibold text-center">Correct</th>
+                <th class="px-4 py-3 font-semibold text-center">Accuracy</th>
+                <th class="px-4 py-3 font-semibold text-center">Status</th>
+                <th class="px-4 py-3 font-semibold text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="conceptTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- GOAL & SETTINGS MODAL -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden anim-pop">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Daily Practice Goal &amp; Settings</h3>
+        <button id="closeSettingsBtn" type="button" class="text-slate-400 hover:text-slate-700 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <div class="p-5 space-y-5">
+        <div>
+          <label for="goalQuestionsInput" class="block text-sm font-semibold text-slate-800 mb-2">Daily Question Goal</label>
+          <div class="flex flex-wrap gap-1.5 mb-2.5">
+            <button type="button" data-qgoal-preset="5" class="qgoal-preset px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold hover:bg-indigo-50 hover:border-indigo-300 cursor-pointer">5 Qs</button>
+            <button type="button" data-qgoal-preset="10" class="qgoal-preset px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold hover:bg-indigo-50 hover:border-indigo-300 cursor-pointer">10 Qs</button>
+            <button type="button" data-qgoal-preset="15" class="qgoal-preset px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold hover:bg-indigo-50 hover:border-indigo-300 cursor-pointer">15 Qs</button>
+            <button type="button" data-qgoal-preset="20" class="qgoal-preset px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold hover:bg-indigo-50 hover:border-indigo-300 cursor-pointer">20 Qs</button>
+            <button type="button" data-qgoal-preset="30" class="qgoal-preset px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold hover:bg-indigo-50 hover:border-indigo-300 cursor-pointer">30 Qs</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="goalQuestionsInput" type="number" min="1" max="200" value="10" class="w-24 border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <span class="text-sm text-slate-600">questions per day</span>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100">
+          <label for="goalMinutesInput" class="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Optional Practice Time Target (minutes)</label>
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            <button type="button" data-goal-preset="10" class="goal-preset px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-100 cursor-pointer">10m</button>
+            <button type="button" data-goal-preset="15" class="goal-preset px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-100 cursor-pointer">15m</button>
+            <button type="button" data-goal-preset="20" class="goal-preset px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-100 cursor-pointer">20m</button>
+            <button type="button" data-goal-preset="30" class="goal-preset px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-100 cursor-pointer">30m</button>
+            <button type="button" data-goal-preset="45" class="goal-preset px-2.5 py-1 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-100 cursor-pointer">45m</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="goalMinutesInput" type="number" min="1" max="180" value="15" class="w-20 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <span class="text-xs text-slate-500">minutes/day (tracked alongside questions)</span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <div>
+            <div class="text-sm font-semibold text-slate-800">Today's Progress</div>
+            <div id="settingsTodaySummary" class="text-xs text-slate-500">0m 0s studied &bull; 0 questions done</div>
+          </div>
+          <button id="previewCelebrateBtn" type="button" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 cursor-pointer">Preview Trophy</button>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <div>
+            <div class="text-sm font-semibold text-rose-700">Reset All Tracking</div>
+            <div class="text-xs text-slate-500">Clears saved answers, daily logs, and streak.</div>
+          </div>
+          <button id="resetProgressBtn" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer">Reset</button>
+        </div>
+        <div id="resetConfirmRow" class="hidden rounded-lg bg-rose-50 border border-rose-200 p-3 flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-rose-800">Are you sure? This cannot be undone.</span>
+          <div class="flex gap-1.5">
+            <button id="cancelResetBtn" type="button" class="text-xs px-2.5 py-1 rounded bg-white border border-slate-300 text-slate-700 cursor-pointer">Cancel</button>
+            <button id="confirmResetBtn" type="button" class="text-xs px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer">Yes, Reset</button>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+        <button id="saveSettingsBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer">Save Goal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GOAL CELEBRATION MODAL -->
+  <div id="celebrateModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl border border-amber-200 w-full max-w-md overflow-hidden anim-pop text-center">
+      <div class="bg-gradient-to-b from-amber-50 via-indigo-50/40 to-white pt-6 pb-4 px-6">
+        <!-- Custom Animated Celebration Graphic (SVG) -->
+        <svg viewBox="0 0 280 185" class="w-64 h-44 mx-auto" role="img" aria-label="Daily goal achieved trophy celebration graphic">
+          <defs>
+            <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fde047"/>
+              <stop offset="50%" stop-color="#f59e0b"/>
+              <stop offset="100%" stop-color="#d97706"/>
+            </linearGradient>
+            <linearGradient id="indigoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#6366f1"/>
+              <stop offset="100%" stop-color="#3730a3"/>
+            </linearGradient>
+          </defs>
+          <!-- Animated burst rays -->
+          <g class="anim-spin-slow" opacity="0.28">
+            <line x1="140" y1="15" x2="140" y2="42" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+            <line x1="140" y1="158" x2="140" y2="180" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+            <line x1="55" y1="100" x2="82" y2="100" stroke="#6366f1" stroke-width="4" stroke-linecap="round"/>
+            <line x1="198" y1="100" x2="225" y2="100" stroke="#6366f1" stroke-width="4" stroke-linecap="round"/>
+            <line x1="80" y1="40" x2="98" y2="58" stroke="#10b981" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="182" y1="142" x2="200" y2="160" stroke="#10b981" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="200" y1="40" x2="182" y2="58" stroke="#ec4899" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="98" y1="142" x2="80" y2="160" stroke="#ec4899" stroke-width="3.5" stroke-linecap="round"/>
+          </g>
+          <!-- Pulse Ring -->
+          <circle class="anim-ring" cx="140" cy="100" r="60" fill="none" stroke="#f59e0b" stroke-width="3"/>
+          <!-- Badge Background -->
+          <circle cx="140" cy="100" r="56" fill="url(#indigoGrad)" opacity="0.1"/>
+          <!-- Floating Trophy -->
+          <g class="anim-float">
+            <!-- Trophy handles -->
+            <path d="M106 66 C86 66, 86 98, 108 100" fill="none" stroke="url(#goldGrad)" stroke-width="7" stroke-linecap="round"/>
+            <path d="M174 66 C194 66, 194 98, 172 100" fill="none" stroke="url(#goldGrad)" stroke-width="7" stroke-linecap="round"/>
+            <!-- Cup body -->
+            <path d="M105 56 H175 V88 C175 112, 158 124, 140 124 C122 124, 105 112, 105 88 Z" fill="url(#goldGrad)" stroke="#b45309" stroke-width="2"/>
+            <!-- Cup rim -->
+            <rect x="101" y="51" width="78" height="9" rx="4.5" fill="#fef08a" stroke="#b45309" stroke-width="1.5"/>
+            <!-- 800 Emblem -->
+            <text x="140" y="96" text-anchor="middle" font-family="Inter, sans-serif" font-weight="900" font-size="24" fill="#78350f">800</text>
+            <!-- Stem & Base -->
+            <rect x="132" y="123" width="16" height="19" fill="#d97706"/>
+            <path d="M114 142 H166 L172 156 H108 Z" fill="url(#indigoGrad)"/>
+            <rect x="104" y="156" width="72" height="8" rx="4" fill="#1e1b4b"/>
+          </g>
+          <!-- Sparkles -->
+          <path d="M62 72 L66 80 L74 84 L66 88 L62 96 L58 88 L50 84 L58 80 Z" fill="#f59e0b"/>
+          <path d="M218 64 L221 70 L227 73 L221 76 L218 82 L215 76 L209 73 L215 70 Z" fill="#6366f1"/>
+          <circle cx="72" cy="130" r="4" fill="#10b981"/>
+          <circle cx="208" cy="128" r="4.5" fill="#ec4899"/>
+        </svg>
+
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold uppercase tracking-wider mb-2">
+          <span>🔥</span>
+          <span id="celebrateStreakPill">1 Day Streak!</span>
+        </div>
+        <h3 id="celebrateTitle" class="text-2xl font-extrabold text-slate-900">Daily Goal Crushed!</h3>
+        <p id="celebrateSubtitle" class="text-sm text-slate-600 mt-1.5">You hit your daily practice goal. Keep this momentum going toward an 800 in SAT Math!</p>
+      </div>
+
+      <div class="grid grid-cols-3 divide-x divide-slate-200 border-y border-slate-200 bg-slate-50 py-3">
+        <div>
+          <div id="celTime" class="text-base font-extrabold text-indigo-700">15m</div>
+          <div class="text-[11px] text-slate-500 font-medium">Practiced</div>
+        </div>
+        <div>
+          <div id="celQs" class="text-base font-extrabold text-slate-900">0</div>
+          <div class="text-[11px] text-slate-500 font-medium">Questions</div>
+        </div>
+        <div>
+          <div id="celStreak" class="text-base font-extrabold text-amber-600">1d</div>
+          <div class="text-[11px] text-slate-500 font-medium">Streak</div>
+        </div>
+      </div>
+
+      <div class="p-4 flex gap-2 justify-center">
+        <button id="closeCelebrateBtn" type="button" class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer">Keep Studying</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-2 rounded-full shadow-lg pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. VERIFIED HARD DIGITAL SAT MATH QUESTION BANK (20 QUESTIONS, 4 DOMAINS)
+    // =========================================================================
+    const QUESTIONS = [
+      // --- ALGEBRA (5) ---
+      {
+        id: 'A1',
+        domain: 'Algebra',
+        skill: 'Systems of two linear equations (no solution)',
+        type: 'mc',
+        stem: `<p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed">ax + 6y = 15<br>4x + (a + 2)y = 12</p><p>In the system of equations above, <em>a</em> is a constant. If the system has <strong>no solution</strong>, what is the <strong>positive</strong> value of <em>a</em>?</p>`,
+        choices: ['2', '4', '6', '8'],
+        answer: '4',
+        desmosPresets: ['a=4', 'ax+6y=15', '4x+(a+2)y=12'],
+        conceptReview: 'For a 2×2 linear system in standard form <em>Ax + By = C</em> and <em>Dx + Ey = F</em> to have <strong>no solution</strong>, the two lines must be parallel and distinct: their x- and y-coefficient ratios must match (<em>A/D = B/E</em>, equivalently <em>AE = BD</em>), while the constant ratio differs (<em>C/F ≠ A/D</em>). Watch out for extraneous values of the parameter that make the lines coincide (infinitely many solutions) instead of staying parallel.',
+        walkthrough: [
+          'Set the slopes equal by equating coefficient ratios: <strong>a/4 = 6/(a + 2)</strong>.',
+          'Cross-multiply to obtain <strong>a(a + 2) = 24</strong>, which simplifies to <strong>a² + 2a − 24 = 0</strong>.',
+          'Factor the quadratic: <strong>(a + 6)(a − 4) = 0</strong>, giving <strong>a = −6</strong> or <strong>a = 4</strong>.',
+          'Check the constant ratio <strong>15/12 = 5/4</strong>. For <strong>a = 4</strong>, the slope ratio is <strong>4/4 = 1 ≠ 5/4</strong>, confirming no solution.',
+          'Since the question asks for the <strong>positive</strong> value, the answer is <strong>4</strong>.'
+        ]
+      },
+      {
+        id: 'A2',
+        domain: 'Algebra',
+        skill: 'Systems of two linear equations (infinitely many solutions)',
+        type: 'mc',
+        stem: `<p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed">3x − 2y = 7<br>kx + 6y = c</p><p>In the system of equations above, <em>k</em> and <em>c</em> are constants. If the system has <strong>infinitely many solutions</strong>, what is the value of <em>k + c</em>?</p>`,
+        choices: ['−30', '−12', '12', '30'],
+        answer: '−30',
+        desmosPresets: ['3x-2y=7', '-9x+6y=-21'],
+        conceptReview: 'A linear system has <strong>infinitely many solutions</strong> when both equations represent the exact same line—meaning one equation is a constant scalar multiple of the other. Match the known coefficient pair (here, the <em>y</em>-terms) to find the scale factor, then apply that exact factor (including its sign!) to every remaining term.',
+        walkthrough: [
+          'Compare the <em>y</em>-coefficients: <strong>−2y</strong> becomes <strong>+6y</strong>, so the scale factor is <strong>6 / (−2) = −3</strong>.',
+          'Multiply the entire first equation by <strong>−3</strong>: <strong>−9x + 6y = −21</strong>.',
+          'Match coefficients with <strong>kx + 6y = c</strong>: <strong>k = −9</strong> and <strong>c = −21</strong>.',
+          'Add them together: <strong>k + c = −9 + (−21) = −30</strong>.'
+        ]
+      },
+      {
+        id: 'A3',
+        domain: 'Algebra',
+        skill: 'Linear equations in two variables (perpendicular lines)',
+        type: 'mc',
+        stem: `<p>Line <em>ℓ</em> passes through the point (2, −5) and is perpendicular to the line defined by <span class="mono">2x + 5y = 10</span>. What is the <strong>x-intercept</strong> of line <em>ℓ</em>?</p>`,
+        choices: ['(−4, 0)', '(2, 0)', '(4, 0)', '(10, 0)'],
+        answer: '(4, 0)',
+        desmosPresets: ['2x+5y=10', 'y=(5/2)x-10'],
+        conceptReview: 'Perpendicular lines have slopes that are <strong>opposite reciprocals</strong> (their product is −1). In standard form <em>Ax + By = C</em>, the slope is <em>−A/B</em>, so a perpendicular line immediately has slope <em>B/A</em>. Remember that an <strong>x-intercept</strong> always occurs when <em>y = 0</em>—not when <em>x = 0</em>.',
+        walkthrough: [
+          'Rewrite <strong>2x + 5y = 10</strong> in slope-intercept form: <strong>y = (−2/5)x + 2</strong>. Its slope is <strong>−2/5</strong>.',
+          'Take the opposite reciprocal for line <em>ℓ</em>: <strong>m = 5/2</strong>.',
+          'Use point-slope form with (2, −5): <strong>y − (−5) = (5/2)(x − 2)</strong> &rarr; <strong>y + 5 = (5/2)x − 5</strong> &rarr; <strong>y = (5/2)x − 10</strong>.',
+          'Set <strong>y = 0</strong> to find the x-intercept: <strong>0 = (5/2)x − 10</strong> &rarr; <strong>(5/2)x = 10</strong> &rarr; <strong>x = 4</strong>.',
+          'The x-intercept is <strong>(4, 0)</strong>.'
+        ]
+      },
+      {
+        id: 'A4',
+        domain: 'Algebra',
+        skill: 'Linear equations in one variable (number of solutions)',
+        type: 'spr',
+        stem: `<p>For what value of the constant <em>p</em> does the equation below have <strong>infinitely many solutions</strong>?</p><p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-center">3(2x − p) + 4 = 6x + 5p − 20</p>`,
+        answer: '3',
+        accept: ['3', '3.0'],
+        desmosPresets: ['p=3', 'y=3(2x-p)+4', 'y=6x+5p-20'],
+        conceptReview: 'A one-variable linear equation has <strong>infinitely many solutions</strong> when it simplifies to an identity—the variable coefficients on both sides are equal <em>and</em> the constant terms on both sides are equal. Once the <em>x</em>-terms cancel out, you are simply solving for the parameter that makes the left constant equal the right constant.',
+        walkthrough: [
+          'Distribute on the left side: <strong>6x − 3p + 4 = 6x + 5p − 20</strong>.',
+          'Subtract <strong>6x</strong> from both sides (they cancel, as required for infinitely many solutions): <strong>−3p + 4 = 5p − 20</strong>.',
+          'Collect <em>p</em> terms on one side and constants on the other: <strong>24 = 8p</strong>.',
+          'Divide by 8: <strong>p = 3</strong>.'
+        ]
+      },
+      {
+        id: 'A5',
+        domain: 'Algebra',
+        skill: 'Linear inequalities in two variables (constraints)',
+        type: 'spr',
+        stem: `<p>A bakery sells boxes of muffins (<em>m</em>) and boxes of scones (<em>s</em>). Each box of muffins weighs 3 lb and each box of scones weighs 5 lb. A delivery crate holds <strong>at most 120 lb</strong>, and the bakery must pack <strong>at least twice as many</strong> boxes of muffins as boxes of scones. What is the <strong>maximum possible integer number</strong> of boxes of scones that can be packed?</p>`,
+        answer: '10',
+        accept: ['10'],
+        desmosPresets: ['3x+5y<=120', 'x>=2y', 'y=10'],
+        conceptReview: 'When maximizing one integer variable in a system of linear inequalities, substitute the tightest lower bound of the other variable directly into the capacity constraint. Always verify your rounded-down integer answer—and check the next integer up—to make sure all constraints stay satisfied.',
+        walkthrough: [
+          'Write the two inequalities: <strong>3m + 5s ≤ 120</strong> and <strong>m ≥ 2s</strong>.',
+          'To maximize <em>s</em>, use the minimum allowed value of <em>m</em>: substitute <strong>m = 2s</strong> into the weight constraint.',
+          '<strong>3(2s) + 5s ≤ 120</strong> &rarr; <strong>11s ≤ 120</strong> &rarr; <strong>s ≤ 10.909...</strong>',
+          'Because <em>s</em> must be an integer, round down to <strong>s = 10</strong>.',
+          'Verify: <em>s = 10, m = 20</em> gives <strong>3(20) + 5(10) = 110 ≤ 120</strong>. (If <em>s = 11</em>, <em>m ≥ 22</em> gives at least <strong>121 &gt; 120</strong>.)'
+        ]
+      },
+
+      // --- ADVANCED MATH (5) ---
+      {
+        id: 'AM1',
+        domain: 'Advanced Math',
+        skill: 'Nonlinear equations (discriminant)',
+        type: 'mc',
+        stem: `<p>If the quadratic equation <span class="mono">x² + (k − 3)x + 16 = 0</span> has <strong>exactly one real solution</strong>, what is the <strong>sum of all possible values</strong> of the constant <em>k</em>?</p>`,
+        choices: ['−6', '0', '6', '11'],
+        answer: '6',
+        desmosPresets: ['k=11', 'y=x^2+(k-3)x+16'],
+        conceptReview: 'The <strong>discriminant</strong> <em>Δ = b² − 4ac</em> tells you how many real solutions a quadratic <em>ax² + bx + c = 0</em> has: <strong>Δ &gt; 0</strong> means 2 solutions, <strong>Δ = 0</strong> means exactly 1 real solution (tangent to the x-axis), and <strong>Δ &lt; 0</strong> means 0 real solutions. Always remember that taking a square root yields <em>both</em> positive and negative cases!',
+        walkthrough: [
+          'Identify coefficients: <strong>a = 1</strong>, <strong>b = k − 3</strong>, and <strong>c = 16</strong>.',
+          'Set the discriminant equal to zero: <strong>(k − 3)² − 4(1)(16) = 0</strong>.',
+          'Simplify: <strong>(k − 3)² = 64</strong>.',
+          'Take the square root of both sides: <strong>k − 3 = 8</strong> or <strong>k − 3 = −8</strong>.',
+          'Solve both cases: <strong>k = 11</strong> or <strong>k = −5</strong>. Their sum is <strong>11 + (−5) = 6</strong>.'
+        ]
+      },
+      {
+        id: 'AM2',
+        domain: 'Advanced Math',
+        skill: 'Nonlinear functions (transformations & Vieta)',
+        type: 'mc',
+        stem: `<p>The function <em>f</em> is defined by <span class="mono">f(x) = x² − 10x + 17</span>. What is the <strong>sum of the solutions</strong> to the equation <span class="mono">f(x − 4) = 0</span>?</p>`,
+        choices: ['6', '10', '14', '18'],
+        answer: '18',
+        desmosPresets: ['f(x)=x^2-10x+17', 'y=f(x-4)'],
+        conceptReview: 'By <strong>Vieta’s formula</strong>, the sum of the roots of <em>ax² + bx + c = 0</em> is <em>−b/a</em>. Replacing <em>x</em> with <em>x − 4</em> shifts the entire graph <strong>4 units to the right</strong>, so <em>each</em> of the 2 roots increases by 4—adding a total of <em>2 × 4 = 8</em> to the sum of the solutions!',
+        walkthrough: [
+          'Find the sum of the roots of <strong>f(u) = u² − 10u + 17 = 0</strong> using Vieta’s formula: <strong>−b/a = 10/1 = 10</strong>.',
+          'In <strong>f(x − 4) = 0</strong>, the graph shifts <strong>right by 4 units</strong> (since <em>u = x − 4 &rarr; x = u + 4</em>).',
+          'Both roots increase by 4: <strong>x₁ + x₂ = (u₁ + 4) + (u₂ + 4) = (u₁ + u₂) + 8 = 10 + 8 = 18</strong>.',
+          'Alternative check: expanding <strong>(x − 4)² − 10(x − 4) + 17 = x² − 18x + 73</strong> gives sum <strong>−(−18)/1 = 18</strong>.'
+        ]
+      },
+      {
+        id: 'AM3',
+        domain: 'Advanced Math',
+        skill: 'Exponential functions (interpreting rate & period)',
+        type: 'mc',
+        stem: `<p>The value of a machine, in dollars, <em>t</em> years after purchase is modeled by <span class="mono">V(t) = 2,400(0.85)<sup>t/4</sup></span>. According to the model, by what <strong>percent</strong> does the machine’s value <strong>decrease every 8 years</strong>?</p>`,
+        choices: ['15%', '27.75%', '30%', '72.25%'],
+        answer: '27.75%',
+        desmosPresets: ['y=2400*(0.85)^(x/4)'],
+        conceptReview: 'In an exponential model <em>a(b)<sup>t/k</sup></em>, the base <em>b</em> is the multiplier every <em>k</em> time units. To find the percent change over a <em>different</em> interval <em>T</em>, raise the base to the power <em>T/k</em> to get the new multiplier, then compare it to 1. Never subtract the percent from 100% and forget to square the retention factor!',
+        walkthrough: [
+          'The base <strong>0.85</strong> applies every <strong>4 years</strong> (a 15% decrease every 4 years).',
+          'Over <strong>8 years</strong>, there are <strong>8 / 4 = 2</strong> periods.',
+          'Compute the 8-year multiplier: <strong>0.85² = 0.7225</strong>. This means <strong>72.25%</strong> of the value remains.',
+          'Find the percent <strong>decrease</strong>: <strong>1 − 0.7225 = 0.2775 = 27.75%</strong>.'
+        ]
+      },
+      {
+        id: 'AM4',
+        domain: 'Advanced Math',
+        skill: 'Equivalent expressions (Factor Theorem)',
+        type: 'spr',
+        stem: `<p>If the polynomial <span class="mono">4x² + kx − 15</span> is divisible by <span class="mono">(2x − 3)</span>, where <em>k</em> is a constant, what is the value of <em>k</em>?</p>`,
+        answer: '4',
+        accept: ['4', '4.0'],
+        desmosPresets: ['k=4', 'y=4x^2+kx-15', 'x=1.5'],
+        conceptReview: 'By the <strong>Factor Theorem</strong>, a polynomial <em>P(x)</em> is divisible by <em>(mx − r)</em> if and only if <em>P(r/m) = 0</em>. Plugging in the zero of the linear factor turns a polynomial division problem into a single fast linear equation for the unknown constant.',
+        walkthrough: [
+          'Find the zero of the divisor: <strong>2x − 3 = 0 &rarr; x = 3/2</strong>.',
+          'By the Factor Theorem, substitute <strong>x = 3/2</strong> into <strong>4x² + kx − 15 = 0</strong>.',
+          '<strong>4(9/4) + k(3/2) − 15 = 0</strong> &rarr; <strong>9 + 1.5k − 15 = 0</strong>.',
+          'Simplify: <strong>1.5k = 6 &rarr; k = 4</strong>.',
+          'Check: <strong>(2x − 3)(2x + 5) = 4x² + 4x − 15</strong>.'
+        ]
+      },
+      {
+        id: 'AM5',
+        domain: 'Advanced Math',
+        skill: 'Systems of linear and quadratic equations',
+        type: 'spr',
+        stem: `<p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed">y = x² − 4x + 5<br>y = 2x − 3</p><p>If (<em>x</em>, <em>y</em>) is a solution to the system above, what is the <strong>sum of all possible y-values</strong>?</p>`,
+        answer: '6',
+        accept: ['6', '6.0'],
+        desmosPresets: ['y=x^2-4x+5', 'y=2x-3'],
+        conceptReview: 'To solve a linear-quadratic system algebraically, set the two expressions for <em>y</em> equal and move all terms to one side to factor or apply the quadratic formula. Always double-check whether the question asks for the <strong>x-values</strong> or the <strong>y-values</strong>—a favorite SAT trap! In Desmos, simply click the two intersection points and add their y-coordinates.',
+        walkthrough: [
+          'Set the equations equal: <strong>x² − 4x + 5 = 2x − 3</strong>.',
+          'Move all terms to the left: <strong>x² − 6x + 8 = 0</strong>.',
+          'Factor: <strong>(x − 2)(x − 4) = 0</strong>, so <strong>x = 2</strong> or <strong>x = 4</strong>.',
+          'Find the corresponding <em>y</em>-values using <strong>y = 2x − 3</strong>: for <em>x = 2</em>, <strong>y = 1</strong>; for <em>x = 4</em>, <strong>y = 5</strong>.',
+          'Sum the <em>y</em>-values: <strong>1 + 5 = 6</strong>.'
+        ]
+      },
+
+      // --- PROBLEM-SOLVING & DATA ANALYSIS (5) ---
+      {
+        id: 'PS1',
+        domain: 'Problem-Solving and Data Analysis',
+        skill: 'One-variable data (weighted mean)',
+        type: 'mc',
+        stem: `<p>Class A has 15 students with a mean exam score of 78. Class B has 25 students with a mean exam score of 86. What is the <strong>mean exam score</strong> of all 40 students combined?</p>`,
+        choices: ['81.5', '82', '83', '84'],
+        answer: '83',
+        desmosPresets: ['(15*78+25*86)/40'],
+        conceptReview: 'Never average two means straight across unless both groups have the <strong>exact same size</strong>! For a <strong>weighted mean</strong>, multiply each group’s mean by its count to get total sum, add the sums, and divide by the combined total count.',
+        walkthrough: [
+          'Compute Class A’s total score: <strong>15 × 78 = 1,170</strong>.',
+          'Compute Class B’s total score: <strong>25 × 86 = 2,150</strong>.',
+          'Add both totals: <strong>1,170 + 2,150 = 3,320</strong>.',
+          'Divide by the total number of students (15 + 25 = 40): <strong>3,320 / 40 = 83</strong>.'
+        ]
+      },
+      {
+        id: 'PS2',
+        domain: 'Problem-Solving and Data Analysis',
+        skill: 'Percentages (successive percent change)',
+        type: 'mc',
+        stem: `<p>A retailer marks up the original cost of a tablet by <strong>25%</strong>, and later discounts the marked-up price by <strong>28%</strong> during a clearance sale. If the clearance sale price is <strong>$450</strong>, what was the original cost of the tablet?</p>`,
+        choices: ['$436.50', '$463.50', '$480', '$500'],
+        answer: '$500',
+        desmosPresets: ['x*1.25*0.72=450'],
+        conceptReview: 'Percent changes <strong>multiply, they never add</strong>. A 25% markup multiplies by <em>1.25</em>, and a 28% discount multiplies the new price by <em>0.72</em>. Work backward from a final price by dividing by the combined multiplier <em>(1.25 × 0.72)</em>, not by adding 28% back on!',
+        walkthrough: [
+          'Let <em>C</em> be the original cost. After a 25% markup, the price is <strong>1.25C</strong>.',
+          'After a 28% discount on that new price, the multiplier is <strong>1 − 0.28 = 0.72</strong>.',
+          'Set up the equation: <strong>C × 1.25 × 0.72 = 450</strong>.',
+          'Simplify the multiplier: <strong>1.25 × 0.72 = 0.90</strong>, so <strong>0.90C = 450</strong>.',
+          'Divide by 0.90: <strong>C = $500</strong>.'
+        ]
+      },
+      {
+        id: 'PS3',
+        domain: 'Problem-Solving and Data Analysis',
+        skill: 'Ratios, rates, and unit conversions (cubic units)',
+        type: 'mc',
+        stem: `<p>A solid metal alloy has a density of <strong>2.5 grams per cubic centimeter</strong> (g/cm³). What is this density in <strong>kilograms per cubic meter</strong> (kg/m³)? <span class="text-slate-500 text-sm">(1 kg = 1,000 g; 1 m = 100 cm)</span></p>`,
+        choices: ['25', '250', '2,500', '25,000'],
+        answer: '2,500',
+        desmosPresets: ['2.5*(1/1000)*(100^3)'],
+        conceptReview: 'When converting <strong>area (squared)</strong> or <strong>volume (cubed)</strong> units, you must raise the linear conversion factor to the same power! Because <em>1 m = 100 cm</em>, <em>1 m³ = (100 cm)³ = 1,000,000 cm³</em>. Setting up units as cancelling fractions prevents off-by-100 errors.',
+        walkthrough: [
+          'Start with <strong>2.5 g / 1 cm³</strong>.',
+          'Convert grams to kilograms: multiply by <strong>1 kg / 1,000 g</strong>.',
+          'Convert cm³ to m³: since 1 m = 100 cm, cube the factor to get <strong>(100 cm)³ / 1 m³ = 1,000,000 cm³ / 1 m³</strong>.',
+          'Multiply everything: <strong>2.5 × (1 / 1,000) × 1,000,000 = 2.5 × 1,000 = 2,500 kg/m³</strong>.'
+        ]
+      },
+      {
+        id: 'PS4',
+        domain: 'Problem-Solving and Data Analysis',
+        skill: 'Probability and conditional probability',
+        type: 'mc',
+        stem: `<p>A survey asked 120 seniors whether they are taking AP Calculus and/or AP Statistics. The results are shown in the table below. If a student is selected at random from those who <strong>take AP Statistics</strong>, what is the probability that the student also takes AP Calculus?</p>`,
+        diagram: `<table class="text-xs sm:text-sm border-collapse border border-slate-300 w-full max-w-sm bg-white">
+          <thead class="bg-slate-100"><tr><th class="border border-slate-300 px-3 py-2 text-left"></th><th class="border border-slate-300 px-3 py-2">Takes Calc</th><th class="border border-slate-300 px-3 py-2">No Calc</th><th class="border border-slate-300 px-3 py-2">Total</th></tr></thead>
+          <tbody>
+            <tr><td class="border border-slate-300 px-3 py-2 font-semibold bg-slate-50">Takes Stats</td><td class="border border-slate-300 px-3 py-2 text-center">24</td><td class="border border-slate-300 px-3 py-2 text-center">20</td><td class="border border-slate-300 px-3 py-2 text-center font-semibold">44</td></tr>
+            <tr><td class="border border-slate-300 px-3 py-2 font-semibold bg-slate-50">No Stats</td><td class="border border-slate-300 px-3 py-2 text-center">36</td><td class="border border-slate-300 px-3 py-2 text-center">40</td><td class="border border-slate-300 px-3 py-2 text-center font-semibold">76</td></tr>
+            <tr class="bg-slate-50 font-semibold"><td class="border border-slate-300 px-3 py-2">Total</td><td class="border border-slate-300 px-3 py-2 text-center">60</td><td class="border border-slate-300 px-3 py-2 text-center">60</td><td class="border border-slate-300 px-3 py-2 text-center">120</td></tr>
+          </tbody>
+        </table>`,
+        choices: ['1/5', '2/5', '6/11', '11/30'],
+        answer: '6/11',
+        desmosPresets: ['24/44'],
+        conceptReview: 'In <strong>conditional probability</strong> <em>P(A | B)</em>, your denominator shrinks from the grand total to <strong>only the row or column given by condition B</strong>. Spot wording like “from those who…” or “given that…”—that phrase tells you which row/column total goes on the bottom of the fraction.',
+        walkthrough: [
+          'Identify the restricted group (denominator): students who <strong>take AP Statistics</strong> = <strong>24 + 20 = 44</strong>.',
+          'Identify the favorable count within that group (numerator): students taking <strong>both Stats and Calc</strong> = <strong>24</strong>.',
+          'Form the conditional probability: <strong>24 / 44</strong>.',
+          'Reduce by dividing numerator and denominator by 4: <strong>6 / 11</strong>.'
+        ]
+      },
+      {
+        id: 'PS5',
+        domain: 'Problem-Solving and Data Analysis',
+        skill: 'One-variable data (mean & total sum)',
+        type: 'spr',
+        stem: `<p>The mean of 6 integers is <strong>15</strong>. When the largest integer is removed from the list, the mean of the remaining 5 integers is <strong>12</strong>. What is the value of the largest integer?</p>`,
+        answer: '30',
+        accept: ['30', '30.0'],
+        desmosPresets: ['6*15-5*12'],
+        conceptReview: 'Whenever the SAT gives you a mean and a count, immediately convert them into a <strong>total sum</strong> using <em>Sum = Mean × Count</em>. Adding or removing a value simply adds or subtracts that number directly from the total sum.',
+        walkthrough: [
+          'Find the sum of all 6 integers: <strong>Sum₆ = 6 × 15 = 90</strong>.',
+          'Find the sum of the remaining 5 integers: <strong>Sum₅ = 5 × 12 = 60</strong>.',
+          'Subtract the two sums to isolate the removed largest integer: <strong>90 − 60 = 30</strong>.'
+        ]
+      },
+
+      // --- GEOMETRY & TRIGONOMETRY (5) ---
+      {
+        id: 'GT1',
+        domain: 'Geometry and Trigonometry',
+        skill: 'Circles (completing the square)',
+        type: 'mc',
+        stem: `<p>The equation of a circle in the <em>xy</em>-plane is shown below. What is the <strong>radius</strong> of the circle?</p><p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-center">x² − 8x + y² + 6y = 24</p>`,
+        choices: ['5', '7', '24', '49'],
+        answer: '7',
+        desmosPresets: ['x^2-8x+y^2+6y=24'],
+        conceptReview: 'To extract the center and radius from general circle form, <strong>complete the square</strong> separately for <em>x</em> and <em>y</em>: add <em>(b/2)²</em> for each variable to <strong>both sides</strong> of the equation to match <em>(x − h)² + (y − k)² = r²</em>. Don’t forget to take the square root at the end to get <em>r</em> (not <em>r²</em>)!',
+        walkthrough: [
+          'Group <em>x</em>- and <em>y</em>-terms: <strong>(x² − 8x) + (y² + 6y) = 24</strong>.',
+          'Complete the square for <em>x</em>: add <strong>(−8/2)² = 16</strong> to both sides.',
+          'Complete the square for <em>y</em>: add <strong>(6/2)² = 9</strong> to both sides.',
+          'Rewrite: <strong>(x − 4)² + (y + 3)² = 24 + 16 + 9 = 49</strong>.',
+          'Since <strong>r² = 49</strong>, the radius is <strong>r = 7</strong>.'
+        ]
+      },
+      {
+        id: 'GT2',
+        domain: 'Geometry and Trigonometry',
+        skill: 'Right triangles and trigonometry (cofunction identity)',
+        type: 'mc',
+        stem: `<p>If <span class="mono">sin(3a + 12)° = cos(5a − 2)°</span>, where both angle measures are acute, what is the value of <em>a</em>?</p>`,
+        choices: ['8', '10', '12.5', '15'],
+        answer: '10',
+        desmosPresets: ['sin((3x+12)*pi/180)', 'cos((5x-2)*pi/180)'],
+        conceptReview: 'One of the highest-yield SAT trig facts is the <strong>complementary angle (cofunction) identity</strong>: for acute angles, <em>sin(x°) = cos(y°)</em> if and only if <em>x + y = 90°</em>. Remember why: in a right triangle, the side opposite one acute angle is adjacent to the other!',
+        walkthrough: [
+          'Apply the cofunction identity: the two angle expressions must add up to <strong>90°</strong>.',
+          'Set up the equation: <strong>(3a + 12) + (5a − 2) = 90</strong>.',
+          'Combine like terms: <strong>8a + 10 = 90 &rarr; 8a = 80</strong>.',
+          'Solve for <em>a</em>: <strong>a = 10</strong>. (Check: <em>sin 42° = cos 48°</em>, and <em>42 + 48 = 90</em>.)'
+        ]
+      },
+      {
+        id: 'GT3',
+        domain: 'Geometry and Trigonometry',
+        skill: 'Circles (arc length & radians)',
+        type: 'mc',
+        stem: `<p>A circle with center <em>O</em> has radius <strong>12</strong>. If central angle <em>AOB</em> measures <span class="math-frac"><span>5π</span><span>6</span></span> radians, what is the length of minor arc <em>AB</em>?</p>`,
+        choices: ['5π', '10π', '12π', '20π'],
+        answer: '10π',
+        desmosPresets: ['12*(5*pi/6)'],
+        conceptReview: 'When the central angle <em>θ</em> is given in <strong>radians</strong>, arc length simplifies to one effortless formula: <strong>s = rθ</strong> (and sector area is <em>½r²θ</em>). Radians literally measure how many radii fit along the arc!',
+        diagram: `<svg viewBox="0 0 220 165" class="w-48 h-36">
+          <circle cx="110" cy="90" r="62" fill="#f8fafc" stroke="#334155" stroke-width="2.2"/>
+          <path d="M 110 90 L 172 90 A 62 62 0 0 0 56.3 59 Z" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2"/>
+          <path d="M 172 90 A 62 62 0 0 0 56.3 59" fill="none" stroke="#4f46e5" stroke-width="4.5" stroke-linecap="round"/>
+          <circle cx="110" cy="90" r="3" fill="#0f172a"/>
+          <text x="106" y="108" font-size="12" font-weight="700" fill="#0f172a">O</text>
+          <text x="178" y="94" font-size="12" font-weight="700" fill="#4f46e5">A</text>
+          <text x="41" y="57" font-size="12" font-weight="700" fill="#4f46e5">B</text>
+          <text x="135" y="104" font-size="11" font-weight="600" fill="#334155">r = 12</text>
+          <text x="102" y="64" font-size="11" font-weight="700" fill="#4338ca">5π/6</text>
+        </svg>`,
+        walkthrough: [
+          'Use the radian arc length formula: <strong>s = rθ</strong>.',
+          'Substitute <strong>r = 12</strong> and <strong>θ = 5π/6</strong>.',
+          'Calculate: <strong>s = 12 × (5π / 6) = 2 × 5π = 10π</strong>.'
+        ]
+      },
+      {
+        id: 'GT4',
+        domain: 'Geometry and Trigonometry',
+        skill: 'Area and volume (cones & Pythagorean theorem)',
+        type: 'mc',
+        stem: `<p>A right circular cone has a volume of <strong>320π</strong> cubic units and a height of <strong>15</strong> units. What is the <strong>slant height</strong> of the cone?</p>`,
+        choices: ['8', '15', '17', '23'],
+        answer: '17',
+        desmosPresets: ['sqrt(8^2+15^2)'],
+        conceptReview: 'A cone’s volume is <strong>V = ⅓πr²h</strong>, where <em>h</em> is the perpendicular height. To find the <strong>slant height</strong> <em>ℓ</em>, connect the radius <em>r</em> and height <em>h</em> in a right triangle: <strong>ℓ = √(r² + h²)</strong>. Look out for classic Pythagorean triples like 3-4-5, 5-12-13, and 8-15-17!',
+        diagram: `<svg viewBox="0 0 210 170" class="w-44 h-36">
+          <ellipse cx="105" cy="138" rx="54" ry="15" fill="#e0e7ff" stroke="#334155" stroke-width="2"/>
+          <line x1="51" y1="138" x2="105" y2="24" stroke="#334155" stroke-width="2.2"/>
+          <line x1="159" y1="138" x2="105" y2="24" stroke="#4f46e5" stroke-width="3"/>
+          <line x1="105" y1="24" x2="105" y2="138" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="4 3"/>
+          <line x1="105" y1="138" x2="159" y2="138" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="4 3"/>
+          <rect x="105" y="128" width="10" height="10" fill="none" stroke="#0f172a" stroke-width="1.4"/>
+          <text x="86" y="88" font-size="11" font-weight="700" fill="#0f172a">h=15</text>
+          <text x="128" y="150" font-size="11" font-weight="700" fill="#0f172a">r = ?</text>
+          <text x="139" y="80" font-size="12" font-weight="800" fill="#4f46e5">ℓ</text>
+        </svg>`,
+        walkthrough: [
+          'Substitute <strong>V = 320π</strong> and <strong>h = 15</strong> into <strong>V = ⅓πr²h</strong>: <strong>320π = ⅓πr²(15)</strong>.',
+          'Simplify: <strong>320 = 5r² &rarr; r² = 64 &rarr; r = 8</strong>.',
+          'Use the Pythagorean theorem for the slant height: <strong>ℓ = √(r² + h²) = √(8² + 15²)</strong>.',
+          'Evaluate: <strong>ℓ = √(64 + 225) = √289 = 17</strong>.'
+        ]
+      },
+      {
+        id: 'GT5',
+        domain: 'Geometry and Trigonometry',
+        skill: 'Circles (chords & perpendicular bisectors)',
+        type: 'spr',
+        stem: `<p>A circle with center <em>O</em> has radius <strong>10</strong>. A chord <em>AB</em> lies at a perpendicular distance of <strong>6</strong> units from the center <em>O</em>. What is the total length of chord <em>AB</em>?</p>`,
+        answer: '16',
+        accept: ['16', '16.0'],
+        desmosPresets: ['2*sqrt(10^2-6^2)'],
+        conceptReview: 'A perpendicular drawn from the center of a circle to any chord <strong>always bisects the chord</strong>, creating two congruent right triangles whose hypotenuse is the radius <em>r</em>. Always remember to <strong>double</strong> the half-chord length when the question asks for the full chord <em>AB</em>!',
+        diagram: `<svg viewBox="0 0 220 170" class="w-48 h-36">
+          <circle cx="110" cy="86" r="64" fill="#f8fafc" stroke="#334155" stroke-width="2.2"/>
+          <line x1="59" y1="124" x2="161" y2="124" stroke="#4f46e5" stroke-width="3.2"/>
+          <line x1="110" y1="86" x2="110" y2="124" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="4 3"/>
+          <line x1="110" y1="86" x2="161" y2="124" stroke="#d97706" stroke-width="2.2"/>
+          <rect x="110" y="115" width="9" height="9" fill="none" stroke="#0f172a" stroke-width="1.3"/>
+          <circle cx="110" cy="86" r="3" fill="#0f172a"/>
+          <text x="103" y="77" font-size="11" font-weight="700">O</text>
+          <text x="45" y="128" font-size="12" font-weight="700" fill="#4f46e5">A</text>
+          <text x="166" y="128" font-size="12" font-weight="700" fill="#4f46e5">B</text>
+          <text x="95" y="109" font-size="11" font-weight="700">6</text>
+          <text x="137" y="101" font-size="11" font-weight="700" fill="#b45309">10</text>
+        </svg>`,
+        walkthrough: [
+          'The perpendicular from center <em>O</em> to chord <em>AB</em> bisects <em>AB</em> at midpoint <em>M</em>, forming right triangle <em>OMB</em>.',
+          'The hypotenuse is the radius <strong>OB = 10</strong>, and one leg is <strong>OM = 6</strong>.',
+          'Use the Pythagorean theorem for half the chord: <strong>MB = √(10² − 6²) = √(100 − 36) = √64 = 8</strong>.',
+          'Double it to get the full chord length: <strong>AB = 2 × 8 = 16</strong>.'
+        ]
+      }
+    ];
+
+    const DOMAINS = [
+      'Algebra',
+      'Advanced Math',
+      'Problem-Solving and Data Analysis',
+      'Geometry and Trigonometry'
+    ];
+
+
+    // =========================================================================
+    // 1B. UNLIMITED HARD SAT MATH PROBLEM GENERATOR (12 VERIFIED TEMPLATES)
+    // =========================================================================
+    let genCounter = 1;
+    function randInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+    function pick(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+    function shuffleArr(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+    function makeMCChoices(correctVal, offsetList) {
+      const set = new Set([String(correctVal)]);
+      const num = Number(correctVal);
+      for (const off of offsetList) {
+        if (set.size >= 4) break;
+        const cand = String(num + off);
+        if (cand !== String(correctVal)) set.add(cand);
+      }
+      let extra = 2;
+      while (set.size < 4) {
+        set.add(String(num + extra));
+        extra += 2;
+      }
+      return shuffleArr([...set]);
+    }
+
+    function generateProblemForDomain(domain) {
+      const gid = `G${genCounter++}`;
+      if (domain === 'Algebra') {
+        const tpl = randInt(1, 3);
+        if (tpl === 1) {
+          // No solution linear system: a1*x + b1*y = c1 and a2*x + (k+d)*y = c2
+          const r1 = randInt(2, 6);
+          const r2 = r1 + pick([2, 4, 6]);
+          // k*(k+d) = p where roots are r1 and -(r2) => d = r2 - r1, p = r1*r2
+          const d = r2 - r1;
+          const p = r1 * r2;
+          const divs = [];
+          for (let f = 2; f <= Math.min(12, p); f++) if (p % f === 0 && p / f <= 12) divs.push([f, p / f]);
+          const [b1, a2] = divs.length ? pick(divs) : [r1, r2];
+          const c1 = randInt(11, 23);
+          const c2 = c1 - pick([2, 3, 4]);
+          return {
+            id: gid, domain: 'Algebra', skill: 'Systems of two linear equations (no solution)', type: 'mc', generated: true,
+            stem: `<p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed">kx + ${b1}y = ${c1}<br>${a2}x + (k + ${d})y = ${c2}</p><p>In the system above, <em>k</em> is a constant. If the system has <strong>no solution</strong>, what is the <strong>positive</strong> value of <em>k</em>?</p>`,
+            choices: makeMCChoices(r1, [-2, 2, r2 - r1, 1]),
+            answer: String(r1),
+            desmosPresets: [`k=${r1}`, `kx+${b1}y=${c1}`, `${a2}x+(k+${d})y=${c2}`],
+            conceptReview: 'For a 2×2 linear system to have <strong>no solution</strong>, the lines must be parallel and distinct: equate the slope ratios <em>A/D = B/E</em>, solve for the parameter, and verify the constant ratio <em>C/F</em> is different.',
+            walkthrough: [
+              `Set coefficient ratios equal: <strong>k/${a2} = ${b1}/(k + ${d})</strong>.`,
+              `Cross-multiply: <strong>k(k + ${d}) = ${p}</strong> &rarr; <strong>k² + ${d}k − ${p} = 0</strong>.`,
+              `Factor: <strong>(k + ${r2})(k − ${r1}) = 0</strong>, so <strong>k = −${r2}</strong> or <strong>k = ${r1}</strong>.`,
+              `Verify constant ratio differs for <strong>k = ${r1}</strong>, giving the positive answer <strong>${r1}</strong>.`
+            ]
+          };
+        } else if (tpl === 2) {
+          // Infinitely many solutions one-variable linear
+          const m = randInt(2, 5);
+          const n = randInt(2, 4);
+          const r = randInt(2, 6);
+          const p = randInt(2, 7);
+          const q = randInt(1, 9);
+          const s = (m + r) * p - q;
+          return {
+            id: gid, domain: 'Algebra', skill: 'Linear equations in one variable (number of solutions)', type: 'spr', generated: true,
+            stem: `<p>For what value of the constant <em>p</em> does the equation below have <strong>infinitely many solutions</strong>?</p><p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-center">${m}(${n}x − p) + ${q} = ${m * n}x + ${r}p − ${s}</p>`,
+            answer: String(p), accept: [String(p)],
+            desmosPresets: [`p=${p}`, `y=${m}(${n}x-p)+${q}`, `y=${m * n}x+${r}p-${s}`],
+            conceptReview: 'A linear equation has <strong>infinitely many solutions</strong> when both the <em>x</em>-terms and the constant terms are identical on both sides. Cancel the <em>x</em>-terms and solve for the parameter.',
+            walkthrough: [
+              `Distribute on the left: <strong>${m * n}x − ${m}p + ${q} = ${m * n}x + ${r}p − ${s}</strong>.`,
+              `Cancel <strong>${m * n}x</strong> from both sides: <strong>−${m}p + ${q} = ${r}p − ${s}</strong>.`,
+              `Combine terms: <strong>${q + s} = ${m + r}p</strong>.`,
+              `Divide by ${m + r}: <strong>p = ${p}</strong>.`
+            ]
+          };
+        } else {
+          // Perpendicular line x-intercept
+          const A = pick([1, 2, 3, 4]);
+          const B = pick([2, 3, 5]);
+          const xInt = randInt(2, 8);
+          const k = randInt(1, 2);
+          const x0 = xInt - A * k;
+          const y0 = -B * k;
+          const C = A * B * randInt(2, 4);
+          return {
+            id: gid, domain: 'Algebra', skill: 'Linear equations in two variables (perpendicular lines)', type: 'mc', generated: true,
+            stem: `<p>Line <em>ℓ</em> passes through (${x0}, ${y0}) and is perpendicular to <span class="mono">${A}x + ${B}y = ${C}</span>. What is the <strong>x-intercept</strong> of line <em>ℓ</em>?</p>`,
+            choices: shuffleArr([`(${xInt}, 0)`, `(${-xInt}, 0)`, `(${xInt + 2}, 0)`, `(${xInt - 3}, 0)`]),
+            answer: `(${xInt}, 0)`,
+            desmosPresets: [`${A}x+${B}y=${C}`, `y=(${B}/${A})*(x-${x0})+(${y0})`],
+            conceptReview: 'Perpendicular lines have <strong>opposite reciprocal slopes</strong>. From <em>Ax + By = C</em>, the perpendicular slope is <em>B/A</em>. Set <em>y = 0</em> to solve for the x-intercept.',
+            walkthrough: [
+              `The slope of <strong>${A}x + ${B}y = ${C}</strong> is <strong>−${A}/${B}</strong>.`,
+              `Perpendicular slope for line <em>ℓ</em> is <strong>${B}/${A}</strong>.`,
+              `Point-slope form through (${x0}, ${y0}): <strong>y − (${y0}) = (${B}/${A})(x − (${x0}))</strong>.`,
+              `Set <strong>y = 0</strong>: <strong>${-y0} = (${B}/${A})(x − (${x0}))</strong> &rarr; <strong>x = ${xInt}</strong>, so <strong>(${xInt}, 0)</strong>.`
+            ]
+          };
+        }
+      }
+
+      if (domain === 'Advanced Math') {
+        const tpl = randInt(1, 3);
+        if (tpl === 1) {
+          // Discriminant = 0: x^2 + (k - d)x + r^2 = 0, sum of k = 2d
+          const d = randInt(2, 9);
+          const r = randInt(3, 8);
+          const sumK = 2 * d;
+          return {
+            id: gid, domain: 'Advanced Math', skill: 'Nonlinear equations (discriminant)', type: 'mc', generated: true,
+            stem: `<p>If <span class="mono">x² + (k − ${d})x + ${r * r} = 0</span> has <strong>exactly one real solution</strong>, what is the <strong>sum of all possible values</strong> of <em>k</em>?</p>`,
+            choices: makeMCChoices(sumK, [-d, -sumK, r, 4]),
+            answer: String(sumK),
+            desmosPresets: [`k=${d + 2 * r}`, `y=x^2+(k-${d})x+${r * r}`],
+            conceptReview: 'Set the discriminant <strong>b² − 4ac = 0</strong> for exactly one real solution. Remember that taking a square root produces both <em>+</em> and <em>−</em> cases—summing them cleanly cancels the square root!',
+            walkthrough: [
+              `Set <strong>(k − ${d})² − 4(1)(${r * r}) = 0</strong> &rarr; <strong>(k − ${d})² = ${4 * r * r}</strong>.`,
+              `Take square roots: <strong>k − ${d} = ±${2 * r}</strong>.`,
+              `Solutions: <strong>k = ${d + 2 * r}</strong> and <strong>k = ${d - 2 * r}</strong>.`,
+              `Add both values: <strong>${d + 2 * r} + (${d - 2 * r}) = ${sumK}</strong>.`
+            ]
+          };
+        } else if (tpl === 2) {
+          // Vieta + horizontal shift f(x - h) = 0
+          const b = randInt(4, 14);
+          const c = randInt(3, 19);
+          const h = randInt(2, 6);
+          const ans = b + 2 * h;
+          return {
+            id: gid, domain: 'Advanced Math', skill: 'Nonlinear functions (transformations & Vieta)', type: 'mc', generated: true,
+            stem: `<p>The function <em>f</em> is defined by <span class="mono">f(x) = x² − ${b}x + ${c}</span>. What is the <strong>sum of the solutions</strong> to <span class="mono">f(x − ${h}) = 0</span>?</p>`,
+            choices: makeMCChoices(ans, [-h, -2 * h, h, 2]),
+            answer: String(ans),
+            desmosPresets: [`f(x)=x^2-${b}x+${c}`, `y=f(x-${h})`],
+            conceptReview: 'By Vieta’s formula, the sum of roots of <em>x² − bx + c = 0</em> is <em>b</em>. Shifting right by <em>h</em> via <em>f(x − h)</em> adds <em>h</em> to <strong>each</strong> root, increasing the sum by <em>2h</em>.',
+            walkthrough: [
+              `Sum of roots of <strong>f(u) = 0</strong> is <strong>−(−${b})/1 = ${b}</strong>.`,
+              `Replacing <em>x</em> with <strong>x − ${h}</strong> shifts both roots right by <strong>${h}</strong>.`,
+              `Total sum increases by <strong>2 × ${h} = ${2 * h}</strong>.`,
+              `Answer: <strong>${b} + ${2 * h} = ${ans}</strong>.`
+            ]
+          };
+        } else {
+          // Linear-quadratic system: sum of y-values
+          const x1 = randInt(1, 3);
+          const x2 = x1 + randInt(2, 4);
+          const m = randInt(2, 4);
+          const d = randInt(-3, 3);
+          const b = m - (x1 + x2);
+          const c = x1 * x2 + d;
+          const y1 = m * x1 + d;
+          const y2 = m * x2 + d;
+          const sumY = y1 + y2;
+          const bStr = b === 0 ? '' : b > 0 ? ` + ${b}x` : ` − ${Math.abs(b)}x`;
+          const cStr = c === 0 ? '' : c > 0 ? ` + ${c}` : ` − ${Math.abs(c)}`;
+          const dStr = d === 0 ? '' : d > 0 ? ` + ${d}` : ` − ${Math.abs(d)}`;
+          return {
+            id: gid, domain: 'Advanced Math', skill: 'Systems of linear and quadratic equations', type: 'spr', generated: true,
+            stem: `<p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed">y = x²${bStr}${cStr}<br>y = ${m}x${dStr}</p><p>If (<em>x</em>, <em>y</em>) is a solution to the system above, what is the <strong>sum of all possible y-values</strong>?</p>`,
+            answer: String(sumY), accept: [String(sumY)],
+            desmosPresets: [`y=x^2${bStr.replace(/−/g,'-').replace(/\s/g,'')}${cStr.replace(/−/g,'-').replace(/\s/g,'')}`, `y=${m}x${dStr.replace(/−/g,'-').replace(/\s/g,'')}`],
+            conceptReview: 'Set the two expressions for <em>y</em> equal to find the <em>x</em>-solutions, then plug back into the <strong>linear equation</strong> for the <em>y</em>-values—and always verify whether the question wants <em>x</em> or <em>y</em>.',
+            walkthrough: [
+              `Equate both expressions: <strong>x² − ${x1 + x2}x + ${x1 * x2} = 0</strong>.`,
+              `Factor: <strong>(x − ${x1})(x − ${x2}) = 0</strong> &rarr; <strong>x = ${x1}</strong> or <strong>x = ${x2}</strong>.`,
+              `Plug into <strong>y = ${m}x${dStr}</strong>: <strong>y₁ = ${y1}</strong> and <strong>y₂ = ${y2}</strong>.`,
+              `Sum the <em>y</em>-values: <strong>${y1} + ${y2} = ${sumY}</strong>.`
+            ]
+          };
+        }
+      }
+
+      if (domain === 'Problem-Solving and Data Analysis') {
+        const tpl = randInt(1, 3);
+        if (tpl === 1) {
+          // Removed largest integer mean
+          const n = randInt(5, 9);
+          const m2 = randInt(10, 22);
+          const m1 = m2 + randInt(2, 5);
+          const removed = n * m1 - (n - 1) * m2;
+          return {
+            id: gid, domain: 'Problem-Solving and Data Analysis', skill: 'One-variable data (mean & total sum)', type: 'spr', generated: true,
+            stem: `<p>The mean of ${n} integers is <strong>${m1}</strong>. When the largest integer is removed, the mean of the remaining ${n - 1} integers is <strong>${m2}</strong>. What is the value of the largest integer?</p>`,
+            answer: String(removed), accept: [String(removed)],
+            desmosPresets: [`${n}*${m1}-${n - 1}*${m2}`],
+            conceptReview: 'Convert every mean immediately into a total sum using <strong>Sum = Mean × Count</strong>. Removing one value simply subtracts that value from the total sum.',
+            walkthrough: [
+              `Original sum: <strong>${n} × ${m1} = ${n * m1}</strong>.`,
+              `New sum: <strong>${n - 1} × ${m2} = ${(n - 1) * m2}</strong>.`,
+              `Subtract: <strong>${n * m1} − ${(n - 1) * m2} = ${removed}</strong>.`
+            ]
+          };
+        } else if (tpl === 2) {
+          // Weighted mean
+          const n1 = pick([10, 15, 20]);
+          const n2 = pick([20, 25, 30]);
+          const tot = n1 + n2;
+          const m1 = randInt(70, 82);
+          // Make combined mean exact integer by picking step
+          const diff = pick([1, 2]) * (tot / (n2 === 25 ? 5 : 10));
+          const m2 = Math.round(m1 + diff);
+          const exact = (n1 * m1 + n2 * m2) / tot;
+          const ansStr = Number.isInteger(exact) ? String(exact) : exact.toFixed(1);
+          return {
+            id: gid, domain: 'Problem-Solving and Data Analysis', skill: 'One-variable data (weighted mean)', type: 'mc', generated: true,
+            stem: `<p>Section A has ${n1} students with a mean score of ${m1}. Section B has ${n2} students with a mean score of ${m2}. What is the <strong>combined mean score</strong> of all ${tot} students?</p>`,
+            choices: shuffleArr([ansStr, String((m1 + m2) / 2), (exact + 1.5).toFixed(exact % 1 ? 1 : 0), (exact - 1.5).toFixed(exact % 1 ? 1 : 0), (exact + 3).toFixed(exact % 1 ? 1 : 0), (exact - 3).toFixed(exact % 1 ? 1 : 0)].filter((v, i, a) => a.indexOf(v) === i).slice(0, 4)),
+            answer: ansStr,
+            desmosPresets: [`(${n1}*${m1}+${n2}*${m2})/${tot}`],
+            conceptReview: 'For a <strong>weighted mean</strong>, multiply each group’s mean by its size, add the totals, and divide by the combined count. Never average two means directly when group sizes differ.',
+            walkthrough: [
+              `Section A total: <strong>${n1} × ${m1} = ${n1 * m1}</strong>.`,
+              `Section B total: <strong>${n2} × ${m2} = ${n2 * m2}</strong>.`,
+              `Combined total: <strong>${n1 * m1 + n2 * m2}</strong>.`,
+              `Divide by ${tot}: <strong>${n1 * m1 + n2 * m2} / ${tot} = ${ansStr}</strong>.`
+            ]
+          };
+        } else {
+          // Successive percent change
+          const pairs = [
+            { up: 25, down: 28, mult: 0.9 },
+            { up: 50, down: 40, mult: 0.9 },
+            { up: 20, down: 25, mult: 0.9 },
+            { up: 25, down: 36, mult: 0.8 },
+            { up: 60, down: 25, mult: 1.2 }
+          ];
+          const p = pick(pairs);
+          const orig = pick([200, 300, 400, 500, 600, 800]);
+          const finalPrice = Math.round(orig * p.mult);
+          return {
+            id: gid, domain: 'Problem-Solving and Data Analysis', skill: 'Percentages (successive percent change)', type: 'mc', generated: true,
+            stem: `<p>An item’s original price is marked up by <strong>${p.up}%</strong>, then discounted by <strong>${p.down}%</strong>. If the final price is <strong>$${finalPrice}</strong>, what was the original price?</p>`,
+            choices: (() => { const opts = [`$${orig}`, `$${Math.round(finalPrice / (1 + (p.up - p.down) / 100))}`, `$${orig + 40}`, `$${orig - 50}`, `$${orig + 90}`, `$${orig - 110}`].filter((v, i, a) => a.indexOf(v) === i); return shuffleArr(opts.slice(0, 4)); })(),
+            answer: `$${orig}`,
+            desmosPresets: [`x*${1 + p.up / 100}*${1 - p.down / 100}=${finalPrice}`],
+            conceptReview: 'Percent changes <strong>multiply, never add</strong>. Work backward by dividing the final price by the product of the two multipliers.',
+            walkthrough: [
+              `Combined multiplier: <strong>${1 + p.up / 100} × ${1 - p.down / 100} = ${p.mult}</strong>.`,
+              `Set up: <strong>${p.mult}C = ${finalPrice}</strong>.`,
+              `Divide by ${p.mult}: <strong>C = $${orig}</strong>.`
+            ]
+          };
+        }
+      }
+
+      // Geometry and Trigonometry
+      const tpl = randInt(1, 3);
+      if (tpl === 1) {
+        // Circle completing the square
+        const h = randInt(2, 7);
+        const k = randInt(2, 6);
+        const r = randInt(4, 11);
+        const rhs = r * r - h * h - k * k;
+        return {
+          id: gid, domain: 'Geometry and Trigonometry', skill: 'Circles (completing the square)', type: 'mc', generated: true,
+          stem: `<p>What is the <strong>radius</strong> of the circle given by the equation below?</p><p class="mono text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 text-center">x² − ${2 * h}x + y² + ${2 * k}y = ${rhs}</p>`,
+          choices: makeMCChoices(r, [-2, 2, r * r - r, -1]),
+          answer: String(r),
+          desmosPresets: [`x^2-${2 * h}x+y^2+${2 * k}y=${rhs}`],
+          conceptReview: 'Complete the square for <em>x</em> and <em>y</em> separately by adding <em>(b/2)²</em> to <strong>both sides</strong>. Then take the square root of the right-hand side to get <em>r</em>.',
+          walkthrough: [
+            `Add <strong>(${2 * h}/2)² = ${h * h}</strong> and <strong>(${2 * k}/2)² = ${k * k}</strong> to both sides.`,
+            `<strong>(x − ${h})² + (y + ${k})² = ${rhs} + ${h * h} + ${k * k} = ${r * r}</strong>.`,
+            `Take the square root: <strong>r = √${r * r} = ${r}</strong>.`
+          ]
+        };
+      } else if (tpl === 2) {
+        // Cofunction identity sin(ax + b) = cos(cx + d)
+        const x = randInt(6, 14);
+        const a = randInt(2, 4);
+        const c = randInt(2, 4);
+        const b = randInt(3, 18);
+        const d = 90 - (a + c) * x - b;
+        const dStr = d >= 0 ? `+ ${d}` : `− ${Math.abs(d)}`;
+        return {
+          id: gid, domain: 'Geometry and Trigonometry', skill: 'Right triangles and trigonometry (cofunction identity)', type: 'mc', generated: true,
+          stem: `<p>If <span class="mono">sin(${a}x + ${b})° = cos(${c}x ${dStr})°</span>, where both angles are acute, what is the value of <em>x</em>?</p>`,
+          choices: makeMCChoices(x, [-2, 2, 4, -3]),
+          answer: String(x),
+          desmosPresets: [`sin((${a}x+${b})*pi/180)`, `cos((${c}x${dStr.replace(/−/g,'-').replace(/\s/g,'')})*pi/180)`],
+          conceptReview: 'For acute angles, <strong>sin(A°) = cos(B°)</strong> implies <strong>A + B = 90°</strong>. Set the sum of the two angle expressions equal to 90 and solve.',
+          walkthrough: [
+            `Set the angles complementary: <strong>(${a}x + ${b}) + (${c}x ${dStr}) = 90</strong>.`,
+            `Combine like terms: <strong>${a + c}x + ${b + d} = 90</strong>.`,
+            `Solve: <strong>${a + c}x = ${90 - (b + d)} &rarr; x = ${x}</strong>.`
+          ]
+        };
+      } else {
+        // Chord length with Pythagorean triple
+        const triples = [[3, 4, 5], [6, 8, 10], [5, 12, 13], [9, 12, 15], [8, 15, 17], [12, 16, 20]];
+        const [d, half, r] = pick(triples);
+        const full = half * 2;
+        return {
+          id: gid, domain: 'Geometry and Trigonometry', skill: 'Circles (chords & perpendicular bisectors)', type: 'spr', generated: true,
+          stem: `<p>A circle with center <em>O</em> has radius <strong>${r}</strong>. A chord <em>AB</em> is <strong>${d}</strong> units from the center <em>O</em>. What is the total length of chord <em>AB</em>?</p>`,
+          answer: String(full), accept: [String(full)],
+          desmosPresets: [`2*sqrt(${r}^2-${d}^2)`],
+          conceptReview: 'A perpendicular from the center bisects any chord into two equal halves. Apply the Pythagorean theorem with the radius as hypotenuse, then <strong>double</strong> the result.',
+          walkthrough: [
+            `Half chord = <strong>√(${r}² − ${d}²) = √${r * r - d * d} = ${half}</strong>.`,
+            `Double it for the full chord length: <strong>AB = 2 × ${half} = ${full}</strong>.`
+          ]
+        };
+      }
+    }
+
+    function addGeneratedBatch(countPerDomain = 2, notify = false) {
+      let added = 0;
+      const targetDomains = (currentSection === 'ALL' || currentSection === 'MISSED') ? DOMAINS : [currentSection];
+      for (let i = 0; i < countPerDomain; i++) {
+        for (const dom of targetDomains) {
+          QUESTIONS.push(generateProblemForDomain(dom));
+          added++;
+        }
+      }
+      updateSectionDropdownCounts();
+      if (notify) {
+        showToast(`Added ${added} fresh hard SAT problems!`);
+      }
+      return added;
+    }
+
+    function updateSectionDropdownCounts() {
+      const sel = document.getElementById('sectionFilter');
+      if (!sel) return;
+      const val = sel.value;
+      const counts = {};
+      DOMAINS.forEach(d => counts[d] = 0);
+      QUESTIONS.forEach(q => counts[q.domain] = (counts[q.domain] || 0) + 1);
+      sel.options[0].textContent = `All Sections (${QUESTIONS.length})`;
+      sel.options[1].textContent = `Algebra (${counts['Algebra']})`;
+      sel.options[2].textContent = `Advanced Math (${counts['Advanced Math']})`;
+      sel.options[3].textContent = `Problem-Solving & Data (${counts['Problem-Solving and Data Analysis']})`;
+      sel.options[4].textContent = `Geometry & Trig (${counts['Geometry and Trigonometry']})`;
+      sel.value = val;
+    }
+
+    const DESMOS_COLORS = ['#2d70b3', '#c74440', '#388c46', '#6042a6', '#fa7e19', '#000000'];
+
+    // =========================================================================
+    // 2. PERSISTED STATE (safe localStorage wrapper)
+    // =========================================================================
+    const STORAGE_KEY = 'sat_math_800_studio_v1';
+
+    function getTodayKey() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function getDateOffsetKey(daysAgo) {
+      const d = new Date();
+      d.setDate(d.getDate() - daysAgo);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function defaultState() {
+      return {
+        dailyGoalQuestions: 10,
+        dailyGoalMinutes: 15,
+        streakDays: 0,
+        lastGoalDate: null,
+        results: {}, // { [questionId]: { attempts: n, correct: n, lastStatus: 'correct'|'wrong' } }
+        dailyLog: {}, // { ['YYYY-MM-DD']: { questions: n, seconds: n, goalMet: bool, celebrated: bool } }
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        return { ...defaultState(), ...parsed };
+      } catch (e) {
+        return defaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    let state = loadState();
+
+    function ensureTodayLog() {
+      const key = getTodayKey();
+      if (!state.dailyLog[key]) {
+        state.dailyLog[key] = { questions: 0, seconds: 0, goalMet: false, celebrated: false };
+      }
+      return state.dailyLog[key];
+    }
+
+    // UI transient state
+    let currentSection = 'ALL';
+    let filteredQuestions = [...QUESTIONS];
+    let currentIdx = 0;
+    let selectedChoice = null;
+    let answeredCurrent = false;
+    let timerRunning = true;
+    let timerInterval = null;
+    let activeView = 'practice';
+
+    // =========================================================================
+    // 3. TOAST HELPER
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    // =========================================================================
+    // 4. TIMER, DAILY GOAL, & STREAK LOGIC
+    // =========================================================================
+    function formatMMSS(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function computeCurrentStreak() {
+      const todayKey = getTodayKey();
+      const yestKey = getDateOffsetKey(1);
+      if (state.lastGoalDate !== todayKey && state.lastGoalDate !== yestKey) {
+        return 0;
+      }
+      return state.streakDays || 0;
+    }
+
+    function updateHeaderStats() {
+      const today = ensureTodayLog();
+      const qGoal = Math.max(1, state.dailyGoalQuestions || 10);
+      const pct = Math.min(1, today.questions / qGoal);
+
+      document.getElementById('todayCountText').textContent = `${today.questions} / ${qGoal} Qs`;
+      document.getElementById('timerDisplay').textContent = `${formatMMSS(today.seconds)}`;
+      const circumference = 2 * Math.PI * 9.5;
+      document.getElementById('goalRing').setAttribute('stroke-dashoffset', (circumference * (1 - pct)).toFixed(2));
+      document.getElementById('timerIcon').textContent = timerRunning ? '||' : '▶';
+      document.getElementById('streakDisplay').textContent = `${computeCurrentStreak()}d`;
+    }
+
+    function checkGoalCompletion() {
+      const today = ensureTodayLog();
+      const key = getTodayKey();
+      const qGoal = Math.max(1, state.dailyGoalQuestions || 10);
+      if (today.questions >= qGoal && !today.goalMet) {
+        today.goalMet = true;
+        const yestKey = getDateOffsetKey(1);
+        if (state.lastGoalDate === yestKey) {
+          state.streakDays = (state.streakDays || 0) + 1;
+        } else if (state.lastGoalDate !== key) {
+          state.streakDays = 1;
+        }
+        state.lastGoalDate = key;
+        saveState();
+        updateHeaderStats();
+        if (!today.celebrated) {
+          today.celebrated = true;
+          saveState();
+          openCelebrateModal(false);
+        }
+      }
+    }
+
+    function startTimerLoop() {
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (!timerRunning) return;
+        const today = ensureTodayLog();
+        today.seconds += 1;
+        if (today.seconds % 5 === 0) saveState();
+        updateHeaderStats();
+        checkGoalCompletion();
+      }, 1000);
+    }
+
+    function openCelebrateModal(isPreview) {
+      const today = ensureTodayLog();
+      const streakVal = isPreview ? Math.max(1, computeCurrentStreak()) : Math.max(1, computeCurrentStreak());
+      document.getElementById('celebrateStreakPill').textContent = `${streakVal} Day Streak!`;
+      document.getElementById('celebrateTitle').textContent = isPreview ? 'Your Trophy Preview!' : 'Daily Goal Crushed!';
+      const qGoal = Math.max(1, state.dailyGoalQuestions || 10);
+      document.getElementById('celebrateSubtitle').textContent = isPreview
+        ? `Finish ${qGoal} hard questions each day to earn this celebration and grow your streak.`
+        : `You crushed your daily goal of ${qGoal} questions! Keep pushing toward an 800 in SAT Math!`;
+      document.getElementById('celTime').textContent = `${Math.max(1, Math.round(today.seconds / 60))}m`;
+      document.getElementById('celQs').textContent = `${today.questions}`;
+      document.getElementById('celStreak').textContent = `${streakVal}d`;
+      document.getElementById('celebrateModal').classList.remove('hidden');
+
+      if (typeof confetti === 'function') {
+        confetti({ particleCount: 95, spread: 75, origin: { y: 0.55 } });
+        setTimeout(() => confetti({ particleCount: 55, angle: 60, spread: 55, origin: { x: 0.1 } }), 250);
+        setTimeout(() => confetti({ particleCount: 55, angle: 120, spread: 55, origin: { x: 0.9 } }), 400);
+      }
+    }
+
+    // =========================================================================
+    // 5. PRACTICE VIEW RENDERING & INTERACTION
+    // =========================================================================
+    function applySectionFilter(section, resetIndex = true) {
+      currentSection = section;
+      if (section === 'ALL') {
+        filteredQuestions = [...QUESTIONS];
+      } else if (section === 'MISSED') {
+        const missed = QUESTIONS.filter(q => state.results[q.id]?.lastStatus === 'wrong');
+        filteredQuestions = missed.length ? missed : [...QUESTIONS];
+        if (!missed.length) {
+          showToast('No missed questions right now — showing All Sections.');
+          document.getElementById('sectionFilter').value = 'ALL';
+        }
+      } else {
+        filteredQuestions = QUESTIONS.filter(q => q.domain === section);
+      }
+      if (resetIndex) currentIdx = 0;
+      if (currentIdx >= filteredQuestions.length) currentIdx = 0;
+      renderQuestion();
+    }
+
+    function normalizeSPR(raw) {
+      const s = String(raw || '').trim().replace(/\s+/g, '');
+      if (!s) return NaN;
+      if (/^-?\d+\/\d+$/.test(s)) {
+        const [n, d] = s.split('/').map(Number);
+        return d === 0 ? NaN : n / d;
+      }
+      return Number(s);
+    }
+
+    function renderQuestion() {
+      const q = filteredQuestions[currentIdx];
+      if (!q) return;
+      selectedChoice = null;
+      answeredCurrent = false;
+
+      // Badges
+      document.getElementById('qIndexBadge').textContent = `Q ${currentIdx + 1} / ${filteredQuestions.length}`;
+      const domBadge = document.getElementById('qDomainBadge');
+      domBadge.textContent = q.domain === 'Problem-Solving and Data Analysis' ? 'Problem-Solving & Data' : q.domain;
+      domBadge.className = 'text-xs font-semibold px-2 py-0.5 rounded-full border ' + (
+        q.domain === 'Algebra' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+        q.domain === 'Advanced Math' ? 'bg-purple-50 text-purple-700 border-purple-200' :
+        q.domain === 'Problem-Solving and Data Analysis' ? 'bg-amber-50 text-amber-800 border-amber-200' :
+        'bg-emerald-50 text-emerald-700 border-emerald-200'
+      );
+
+      const rec = state.results[q.id];
+      const stBadge = document.getElementById('qStatusBadge');
+      if (!rec) {
+        stBadge.textContent = 'Unseen';
+        stBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600';
+      } else if (rec.lastStatus === 'correct') {
+        stBadge.textContent = `Mastered (${rec.correct}/${rec.attempts})`;
+        stBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+      } else {
+        stBadge.textContent = `Review (${rec.correct}/${rec.attempts})`;
+        stBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700';
+      }
+
+      document.getElementById('qSkillText').textContent = q.skill;
+      document.getElementById('qStem').innerHTML = q.stem;
+
+      const diagWrap = document.getElementById('qDiagramWrap');
+      if (q.diagram) {
+        diagWrap.innerHTML = q.diagram;
+        diagWrap.classList.remove('hidden');
+      } else {
+        diagWrap.innerHTML = '';
+        diagWrap.classList.add('hidden');
+      }
+
+      // Render Choices or SPR input
+      const ansArea = document.getElementById('answerArea');
+      if (q.type === 'mc') {
+        const letters = ['A', 'B', 'C', 'D'];
+        ansArea.innerHTML = q.choices.map((ch, idx) => `
+          <button type="button" data-choice-idx="${idx}" class="choice-btn w-full text-left flex items-center gap-3 px-4 py-3 rounded-xl border-2 border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/40 transition cursor-pointer">
+            <span class="letter-badge w-7 h-7 rounded-full border-2 border-slate-300 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">${letters[idx]}</span>
+            <span class="text-sm sm:text-[15px] font-semibold text-slate-900">${ch}</span>
+          </button>
+        `).join('');
+        ansArea.querySelectorAll('.choice-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (answeredCurrent) return;
+            const idx = Number(btn.dataset.choiceIdx);
+            selectedChoice = q.choices[idx];
+            ansArea.querySelectorAll('.choice-btn').forEach(b => {
+              b.classList.remove('border-indigo-600', 'bg-indigo-50');
+              b.querySelector('.letter-badge').classList.remove('bg-indigo-600', 'text-white', 'border-indigo-600');
+            });
+            btn.classList.add('border-indigo-600', 'bg-indigo-50');
+            btn.querySelector('.letter-badge').classList.add('bg-indigo-600', 'text-white', 'border-indigo-600');
+            document.getElementById('checkBtn').disabled = false;
+          });
+        });
+      } else {
+        ansArea.innerHTML = `
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
+            <label for="sprInput" class="block text-xs font-bold text-slate-600 uppercase tracking-wider">Student-Produced Response (Grid-In)</label>
+            <input id="sprInput" type="text" placeholder="Enter exact value (e.g. 16 or 3/4)" class="w-full max-w-xs border-2 border-slate-300 rounded-lg px-3 py-2 text-base mono font-semibold bg-white focus:outline-none focus:border-indigo-600" />
+            <div class="text-[11px] text-slate-500">Enter an integer, decimal, or fraction.</div>
+          </div>
+        `;
+        const spr = document.getElementById('sprInput');
+        spr.addEventListener('input', () => {
+          selectedChoice = spr.value.trim();
+          document.getElementById('checkBtn').disabled = selectedChoice.length === 0;
+        });
+        spr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && selectedChoice && !answeredCurrent) checkAnswer();
+        });
+      }
+
+      document.getElementById('checkBtn').disabled = true;
+      document.getElementById('checkBtn').classList.remove('hidden');
+      document.getElementById('nextBtn').classList.add('hidden');
+      document.getElementById('feedbackCard').classList.add('hidden');
+      document.getElementById('feedbackCard').innerHTML = '';
+
+      // Render progress dots
+      const dots = document.getElementById('qDots');
+      dots.innerHTML = filteredQuestions.map((item, i) => {
+        const r = state.results[item.id];
+        let cls = 'bg-slate-300';
+        if (r?.lastStatus === 'correct') cls = 'bg-emerald-500';
+        else if (r?.lastStatus === 'wrong') cls = 'bg-rose-500';
+        const active = i === currentIdx ? 'ring-2 ring-indigo-600 ring-offset-1 scale-125' : '';
+        return `<button type="button" data-dot-idx="${i}" title="${item.id}: ${item.skill}" class="w-2.5 h-2.5 rounded-full ${cls} ${active} transition cursor-pointer"></button>`;
+      }).join('');
+      dots.querySelectorAll('button').forEach(b => {
+        b.addEventListener('click', () => {
+          currentIdx = Number(b.dataset.dotIdx);
+          renderQuestion();
+        });
+      });
+    }
+
+    function checkAnswer() {
+      if (answeredCurrent) return;
+      const q = filteredQuestions[currentIdx];
+      if (!q || !selectedChoice) return;
+
+      let isCorrect = false;
+      if (q.type === 'mc') {
+        isCorrect = selectedChoice === q.answer;
+      } else {
+        const userVal = normalizeSPR(selectedChoice);
+        const ansVal = normalizeSPR(q.answer);
+        isCorrect = (!Number.isNaN(userVal) && Math.abs(userVal - ansVal) < 1e-4) ||
+                    (q.accept && q.accept.includes(selectedChoice));
+      }
+
+      answeredCurrent = true;
+
+      // Record stats
+      if (!state.results[q.id]) state.results[q.id] = { attempts: 0, correct: 0, lastStatus: null };
+      state.results[q.id].attempts += 1;
+      if (isCorrect) state.results[q.id].correct += 1;
+      state.results[q.id].lastStatus = isCorrect ? 'correct' : 'wrong';
+
+      const today = ensureTodayLog();
+      today.questions += 1;
+      saveState();
+      updateHeaderStats();
+      checkGoalCompletion();
+
+      // Highlight MC choices
+      if (q.type === 'mc') {
+        document.querySelectorAll('.choice-btn').forEach(btn => {
+          const ch = q.choices[Number(btn.dataset.choiceIdx)];
+          btn.disabled = true;
+          btn.classList.remove('hover:border-indigo-300', 'hover:bg-indigo-50/40', 'border-indigo-600', 'bg-indigo-50');
+          if (ch === q.answer) {
+            btn.classList.add('border-emerald-500', 'bg-emerald-50');
+            btn.querySelector('.letter-badge').classList.add('bg-emerald-600', 'text-white', 'border-emerald-600');
+          } else if (ch === selectedChoice && !isCorrect) {
+            btn.classList.add('border-rose-500', 'bg-rose-50');
+            btn.querySelector('.letter-badge').classList.add('bg-rose-600', 'text-white', 'border-rose-600');
+          }
+        });
+      } else {
+        const spr = document.getElementById('sprInput');
+        if (spr) {
+          spr.disabled = true;
+          spr.classList.add(isCorrect ? 'border-emerald-500' : 'border-rose-500');
+        }
+      }
+
+      // Render Feedback Card: Concept Review (right) vs Walkthrough (wrong)
+      const fb = document.getElementById('feedbackCard');
+      fb.classList.remove('hidden');
+      if (isCorrect) {
+        fb.className = 'rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 sm:p-5 space-y-2.5';
+        fb.innerHTML = `
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 text-emerald-900 font-extrabold text-sm sm:text-base">
+              <span class="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">✓</span>
+              Correct! — Concept Review
+            </div>
+            <span class="text-[11px] font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">${q.skill}</span>
+          </div>
+          <p class="text-sm text-emerald-950 leading-relaxed">${q.conceptReview}</p>
+        `;
+      } else {
+        fb.className = 'rounded-xl border border-rose-200 bg-rose-50/75 p-4 sm:p-5 space-y-3';
+        fb.innerHTML = `
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 text-rose-900 font-extrabold text-sm sm:text-base">
+              <span class="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs">✕</span>
+              Not quite — Step-by-Step Walkthrough
+            </div>
+            <span class="text-xs font-bold text-slate-900 bg-white border border-rose-200 px-2.5 py-0.5 rounded-full">Answer: ${q.answer}</span>
+          </div>
+          <ol class="list-decimal list-inside space-y-1.5 text-sm text-slate-900 leading-relaxed">
+            ${q.walkthrough.map(step => `<li>${step}</li>`).join('')}
+          </ol>
+          <div class="pt-1 flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs text-rose-800 font-medium">Concept tracked: <strong>${q.skill}</strong></span>
+            <button type="button" id="fbDesmosBtn" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white border border-rose-200 hover:bg-emerald-50 text-emerald-800 cursor-pointer">Graph Solution in Desmos</button>
+          </div>
+        `;
+        document.getElementById('fbDesmosBtn')?.addEventListener('click', () => loadQuestionIntoDesmos(q));
+      }
+
+      document.getElementById('checkBtn').classList.add('hidden');
+      document.getElementById('nextBtn').classList.remove('hidden');
+
+      // Update dot color
+      const stBadge = document.getElementById('qStatusBadge');
+      const r = state.results[q.id];
+      stBadge.textContent = isCorrect ? `Mastered (${r.correct}/${r.attempts})` : `Review (${r.correct}/${r.attempts})`;
+      stBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full ' + (isCorrect ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700');
+      const dot = document.querySelector(`[data-dot-idx="${currentIdx}"]`);
+      if (dot) {
+        dot.classList.remove('bg-slate-300', 'bg-emerald-500', 'bg-rose-500');
+        dot.classList.add(isCorrect ? 'bg-emerald-500' : 'bg-rose-500');
+      }
+    }
+
+    function nextQuestion() {
+      currentIdx = (currentIdx + 1) % filteredQuestions.length;
+      renderQuestion();
+    }
+
+    function prevQuestion() {
+      currentIdx = (currentIdx - 1 + filteredQuestions.length) % filteredQuestions.length;
+      renderQuestion();
+    }
+
+    function shuffleQuestions() {
+      for (let i = filteredQuestions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [filteredQuestions[i], filteredQuestions[j]] = [filteredQuestions[j], filteredQuestions[i]];
+      }
+      currentIdx = 0;
+      renderQuestion();
+      showToast('Questions shuffled!');
+    }
+
+    // =========================================================================
+    // 6. CONCEPTS & PROGRESS DASHBOARD
+    // =========================================================================
+    function renderConceptsView() {
+      const totalQ = QUESTIONS.length;
+      let totalAtt = 0, totalCor = 0, attemptedUnique = 0;
+      QUESTIONS.forEach(q => {
+        const r = state.results[q.id];
+        if (r && r.attempts > 0) {
+          attemptedUnique += 1;
+          totalAtt += r.attempts;
+          totalCor += r.correct;
+        }
+      });
+
+      const acc = totalAtt > 0 ? Math.round((totalCor / totalAtt) * 100) : null;
+      const today = ensureTodayLog();
+      const streak = computeCurrentStreak();
+
+      document.getElementById('kpiAccuracy').textContent = acc !== null ? `${acc}%` : '—';
+      document.getElementById('kpiAttempted').textContent = `${attemptedUnique} of ${totalQ} attempted`;
+      document.getElementById('kpiToday').textContent = `${today.questions}`;
+      document.getElementById('kpiTodayTime').textContent = `${Math.floor(today.seconds / 60)}m ${today.seconds % 60}s studied today`;
+      document.getElementById('kpiStreak').textContent = `${streak} ${streak === 1 ? 'day' : 'days'}`;
+      document.getElementById('kpiGoalStatus').textContent = `Goal: ${state.dailyGoalQuestions || 10} Qs/day${today.goalMet ? ' (Met ✓)' : ''}`;
+      if (acc !== null) {
+        // Hard-tier projection: 600 base + up to 200 scaled by hard accuracy
+        const proj = Math.min(800, Math.round((600 + 2 * acc) / 10) * 10);
+        document.getElementById('kpiProjected').textContent = `${proj}`;
+      } else {
+        document.getElementById('kpiProjected').textContent = '—';
+      }
+
+      // Domain Bars
+      const dWrap = document.getElementById('domainBars');
+      dWrap.innerHTML = DOMAINS.map(dom => {
+        const qs = QUESTIONS.filter(q => q.domain === dom);
+        let a = 0, c = 0;
+        qs.forEach(q => {
+          const r = state.results[q.id];
+          if (r) { a += r.attempts; c += r.correct; }
+        });
+        const pct = a > 0 ? Math.round((c / a) * 100) : 0;
+        const barColor = dom === 'Algebra' ? 'bg-blue-600' : dom === 'Advanced Math' ? 'bg-purple-600' : dom === 'Problem-Solving and Data Analysis' ? 'bg-amber-500' : 'bg-emerald-600';
+        return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs sm:text-sm">
+              <span class="font-semibold text-slate-800">${dom}</span>
+              <span class="font-bold text-slate-600">${a > 0 ? `${pct}% (${c}/${a})` : 'Not started'}</span>
+            </div>
+            <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 7-day chart
+      const wk = document.getElementById('weeklyChart');
+      const days = [];
+      let maxQ = 1;
+      for (let i = 6; i >= 0; i--) {
+        const k = getDateOffsetKey(i);
+        const log = state.dailyLog[k] || { questions: 0, seconds: 0, goalMet: false };
+        if (log.questions > maxQ) maxQ = log.questions;
+        const d = new Date(); d.setDate(d.getDate() - i);
+        const lbl = d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2);
+        days.push({ lbl, ...log, isToday: i === 0 });
+      }
+      wk.innerHTML = days.map(d => {
+        const h = d.questions > 0 ? Math.max(12, Math.round((d.questions / maxQ) * 100)) : 4;
+        const color = d.goalMet ? 'bg-amber-500' : d.questions > 0 ? 'bg-indigo-500' : 'bg-slate-200';
+        return `
+          <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+            <span class="text-[11px] font-bold text-slate-600">${d.goalMet ? '★ ' : ''}${d.questions}</span>
+            <div class="w-full max-w-[34px] rounded-t-md ${color} transition-all" style="height:${h}%" title="${d.questions} questions, ${Math.floor(d.seconds/60)}m"></div>
+            <span class="text-[11px] ${d.isToday ? 'font-extrabold text-indigo-700' : 'text-slate-500'}">${d.lbl}</span>
+          </div>
+        `;
+      }).join('');
+
+      // Concept Table
+      const tb = document.getElementById('conceptTableBody');
+      tb.innerHTML = QUESTIONS.map(q => {
+        const r = state.results[q.id];
+        const att = r?.attempts || 0;
+        const cor = r?.correct || 0;
+        const pct = att > 0 ? `${Math.round((cor / att) * 100)}%` : '—';
+        let statusHtml = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Unseen</span>`;
+        if (r?.lastStatus === 'correct') statusHtml = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Mastered</span>`;
+        else if (r?.lastStatus === 'wrong') statusHtml = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">Needs Review</span>`;
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-5 py-3 font-medium text-slate-900">${q.skill}</td>
+            <td class="px-4 py-3 text-xs text-slate-600">${q.domain === 'Problem-Solving and Data Analysis' ? 'Problem-Solving & Data' : q.domain}</td>
+            <td class="px-4 py-3 text-center text-slate-700">${att}</td>
+            <td class="px-4 py-3 text-center text-slate-700">${cor}</td>
+            <td class="px-4 py-3 text-center font-semibold text-slate-900">${pct}</td>
+            <td class="px-4 py-3 text-center">${statusHtml}</td>
+            <td class="px-4 py-3 text-right">
+              <button type="button" data-jump-id="${q.id}" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer">Open &rarr;</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tb.querySelectorAll('[data-jump-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.jumpId;
+          document.getElementById('sectionFilter').value = 'ALL';
+          currentSection = 'ALL';
+          filteredQuestions = [...QUESTIONS];
+          currentIdx = Math.max(0, filteredQuestions.findIndex(x => x.id === id));
+          switchView('practice');
+          renderQuestion();
+        });
+      });
+    }
+
+    function switchView(view) {
+      activeView = view;
+      const pView = document.getElementById('practiceView');
+      const cView = document.getElementById('conceptsView');
+      const tP = document.getElementById('tabPractice');
+      const tC = document.getElementById('tabConcepts');
+      if (view === 'practice') {
+        pView.classList.remove('hidden');
+        cView.classList.add('hidden');
+        tP.className = 'px-2.5 py-1 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-sm cursor-pointer';
+        tC.className = 'px-2.5 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 cursor-pointer';
+        setTimeout(() => { resizeCanvas(); drawGraph(); }, 40);
+      } else {
+        pView.classList.add('hidden');
+        cView.classList.remove('hidden');
+        tC.className = 'px-2.5 py-1 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-sm cursor-pointer';
+        tP.className = 'px-2.5 py-1 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 cursor-pointer';
+        renderConceptsView();
+      }
+    }
+
+    // =========================================================================
+    // 7. BUILT-IN DESMOS-STYLE GRAPHING & SCIENTIFIC CALCULATOR
+    // =========================================================================
+    let expressions = [
+      { id: 1, text: 'y = x^2 - 4x + 5', color: DESMOS_COLORS[0], visible: true, min: -10, max: 10 },
+      { id: 2, text: 'y = 2x - 3', color: DESMOS_COLORS[1], visible: true, min: -10, max: 10 },
+      { id: 3, text: '', color: DESMOS_COLORS[2], visible: true, min: -10, max: 10 }
+    ];
+    let nextExprId = 4;
+    let activeExprInput = null;
+    let showGrid = true;
+    let degMode = true;
+    let sciHistory = [];
+
+    // Viewport state (math coordinates)
+    let vp = { cx: 0, cy: 0, scale: 34 }; // px per math unit
+
+    const canvas = document.getElementById('graphCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Safe math expression compiler (implicit multiplication, ^, trig, sqrt, abs, log, ln, pi, e)
+    function normalizeMathExpr(raw) {
+      let s = String(raw || '').trim();
+      if (!s) return '';
+      s = s.replace(/−/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/√/g, 'sqrt');
+      // Convert |...| to abs(...)
+      let guard = 0;
+      while (/\|[^|]+\|/.test(s) && guard++ < 6) {
+        s = s.replace(/\|([^|]+)\|/g, 'abs($1)');
+      }
+      // Replace ^ with **
+      s = s.replace(/\^/g, '**');
+      // Tokenize implicit multiplication carefully (keep function names intact)
+      s = s.replace(/(\d)([a-zA-Z(])/g, '$1*$2');
+      s = s.replace(/(\))(\d|[a-zA-Z(])/g, '$1*$2');
+      s = s.replace(/\b(pi|e)\b(?=[a-zA-Z(])/g, '$1*');
+      // Single-letter variable followed by ( or single-letter var: e.g. x(y+1), xy -> x*y, ax -> a*x
+      const funcNames = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'sqrt', 'abs', 'log', 'ln', 'exp', 'floor', 'ceil', 'round', 'pi'];
+      // Insert * between single letters like ax, xy, bx (avoid breaking known words)
+      s = s.replace(/[a-zA-Z]+/g, (word) => {
+        if (funcNames.includes(word) || word.length === 1) return word;
+        // Split non-function multi-letter sequences (e.g. "ax" -> "a*x")
+        return word.split('').join('*');
+      });
+      // Replace math identifiers with Math.*
+      s = s.replace(/\bln\b/g, 'Math.log');
+      s = s.replace(/\blog\b/g, 'Math.log10');
+      s = s.replace(/\bsqrt\b/g, 'Math.sqrt');
+      s = s.replace(/\babs\b/g, 'Math.abs');
+      s = s.replace(/\bexp\b/g, 'Math.exp');
+      s = s.replace(/\bfloor\b/g, 'Math.floor');
+      s = s.replace(/\bceil\b/g, 'Math.ceil');
+      s = s.replace(/\bround\b/g, 'Math.round');
+      s = s.replace(/\bsin\b/g, 'Math.sin');
+      s = s.replace(/\bcos\b/g, 'Math.cos');
+      s = s.replace(/\btan\b/g, 'Math.tan');
+      s = s.replace(/\basin\b/g, 'Math.asin');
+      s = s.replace(/\bacos\b/g, 'Math.acos');
+      s = s.replace(/\batan\b/g, 'Math.atan');
+      s = s.replace(/\bpi\b/g, 'Math.PI');
+      s = s.replace(/\be\b/g, 'Math.E');
+      return s;
+    }
+
+    function compileFn(rhs, varNames) {
+      const code = normalizeMathExpr(rhs);
+      if (!code) return null;
+      // Basic safety allowlist check
+      const stripped = code.replace(/Math\.[a-zA-Z0-9]+/g, '').replace(/[a-zA-Z]/g, '');
+      if (/[^0-9+\-*/().,\s<>!=&|]/.test(stripped)) return null;
+      try {
+        return new Function(...varNames, `"use strict"; return (${code});`);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function getSliderParams() {
+      const params = {};
+      expressions.forEach(exp => {
+        const m = exp.text.trim().match(/^([a-zA-Z])\s*=\s*(-?\d+(?:\.\d+)?)$/);
+        if (m && m[1] !== 'x' && m[1] !== 'y') {
+          params[m[1]] = Number(m[2]);
+        }
+      });
+      return params;
+    }
+
+    function parseExpression(exp, params) {
+      const raw = exp.text.trim();
+      if (!raw) return { kind: 'empty' };
+
+      // Slider definition: a = 4
+      const sm = raw.match(/^([a-zA-Z])\s*=\s*(-?\d+(?:\.\d+)?)$/);
+      if (sm && sm[1] !== 'x' && sm[1] !== 'y') {
+        return { kind: 'slider', name: sm[1], value: Number(sm[2]) };
+      }
+
+      // Function definition f(x) = ...
+      const fm = raw.match(/^([a-zA-Z])\s*\(\s*x\s*\)\s*=\s*(.+)$/);
+      if (fm) {
+        const pKeys = Object.keys(params);
+        const fn = compileFn(fm[2], ['x', ...pKeys]);
+        if (!fn) return { kind: 'error' };
+        return { kind: 'explicit', fnName: fm[1], evalY: (x) => fn(x, ...pKeys.map(k => params[k])) };
+      }
+
+      // Equality or Inequality
+      const eqMatch = raw.match(/^([^<>=!]+)(<=|>=|<|>|=)(.+)$/);
+      if (eqMatch) {
+        const lhs = eqMatch[1].trim();
+        const op = eqMatch[2];
+        const rhs = eqMatch[3].trim();
+
+        // Explicit y = f(x)
+        if (lhs === 'y' && !/\by\b/.test(rhs)) {
+          const pKeys = Object.keys(params);
+          const fn = compileFn(rhs, ['x', ...pKeys]);
+          if (!fn) return { kind: 'error' };
+          return { kind: op === '=' ? 'explicit' : 'ineqY', op, evalY: (x) => fn(x, ...pKeys.map(k => params[k])) };
+        }
+        // Vertical line x = c
+        if (lhs === 'x' && !/\bx\b/.test(rhs) && !/\by\b/.test(rhs)) {
+          const pKeys = Object.keys(params);
+          const fn = compileFn(rhs, [...pKeys]);
+          if (!fn) return { kind: 'error' };
+          const xVal = fn(...pKeys.map(k => params[k]));
+          if (!Number.isFinite(xVal)) return { kind: 'error' };
+          return { kind: 'vertical', op, xVal };
+        }
+        // Implicit F(x, y) = 0 (supports ax+by=c, circles, inequalities)
+        const pKeys = Object.keys(params);
+        const fn = compileFn(`(${lhs}) - (${rhs})`, ['x', 'y', ...pKeys]);
+        if (!fn) return { kind: 'error' };
+        return { kind: 'implicit', op, evalF: (x, y) => fn(x, y, ...pKeys.map(k => params[k])) };
+      }
+
+      // Plain expression: numeric value or implicit y = expr if it contains x
+      const pKeys = Object.keys(params);
+      if (/\bx\b/.test(raw) && !/\by\b/.test(raw)) {
+        const fn = compileFn(raw, ['x', ...pKeys]);
+        if (!fn) return { kind: 'error' };
+        return { kind: 'explicit', evalY: (x) => fn(x, ...pKeys.map(k => params[k])) };
+      }
+      const fn = compileFn(raw, [...pKeys]);
+      if (!fn) return { kind: 'error' };
+      try {
+        const val = fn(...pKeys.map(k => params[k]));
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          return { kind: 'number', value: val };
+        }
+        return { kind: 'error' };
+      } catch (e) {
+        return { kind: 'error' };
+      }
+    }
+
+    function renderExprList() {
+      const list = document.getElementById('exprList');
+      const params = getSliderParams();
+
+      // Build user-defined function wrapper map (so f(x-4) works!)
+      const customFns = {};
+      expressions.forEach(exp => {
+        const fm = exp.text.trim().match(/^([a-zA-Z])\s*\(\s*x\s*\)\s*=\s*(.+)$/);
+        if (fm) {
+          const pKeys = Object.keys(params);
+          const fn = compileFn(fm[2], ['x', ...pKeys]);
+          if (fn) customFns[fm[1]] = (x) => fn(x, ...pKeys.map(k => params[k]));
+        }
+      });
+
+      list.innerHTML = expressions.map((exp, idx) => {
+        const parsed = parseExpression(exp, params);
+        const dotBg = exp.visible ? exp.color : 'transparent';
+        let extraHtml = '';
+        if (parsed.kind === 'number') {
+          const disp = Math.abs(parsed.value) < 1e-12 ? '0' : Number(parsed.value.toPrecision(8)).toString();
+          extraHtml = `<div class="text-right text-xs mono font-bold text-slate-700 bg-slate-100 rounded px-2 py-0.5 mt-1">= ${disp}</div>`;
+        } else if (parsed.kind === 'slider') {
+          extraHtml = `
+            <div class="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+              <span class="mono">${exp.min}</span>
+              <input type="range" class="desmos-slider flex-1" data-slider-id="${exp.id}" min="${exp.min}" max="${exp.max}" step="0.5" value="${parsed.value}" />
+              <span class="mono">${exp.max}</span>
+            </div>
+          `;
+        }
+        return `
+          <div class="flex items-stretch bg-white group" data-expr-row="${exp.id}">
+            <div class="w-9 bg-slate-100 border-r border-slate-200 flex flex-col items-center justify-between py-1.5 shrink-0">
+              <span class="text-[10px] font-bold text-slate-400">${idx + 1}</span>
+              <button type="button" data-toggle-id="${exp.id}" title="Toggle visibility" class="w-4 h-4 rounded-full border-2 cursor-pointer" style="border-color:${exp.color}; background:${dotBg}"></button>
+            </div>
+            <div class="flex-1 px-2.5 py-2 min-w-0">
+              <div class="flex items-center gap-1">
+                <input type="text" data-input-id="${exp.id}" value="${exp.text.replace(/"/g, '&quot;')}" placeholder="Enter expression..." class="w-full text-sm mono font-medium text-slate-900 placeholder-slate-400 focus:outline-none bg-transparent" />
+                <button type="button" data-del-id="${exp.id}" title="Remove" class="text-slate-300 hover:text-rose-500 font-bold text-sm px-1 cursor-pointer">&times;</button>
+              </div>
+              ${extraHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Bind inputs
+      list.querySelectorAll('[data-input-id]').forEach(inp => {
+        const id = Number(inp.dataset.inputId);
+        inp.addEventListener('focus', () => { activeExprInput = inp; });
+        inp.addEventListener('input', () => {
+          const item = expressions.find(e => e.id === id);
+          if (item) {
+            item.text = inp.value;
+            updateRowLiveFeedback(id);
+            drawGraph();
+          }
+        });
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            renderExprList();
+            drawGraph();
+          }
+        });
+      });
+
+      list.querySelectorAll('[data-slider-id]').forEach(sl => {
+        const id = Number(sl.dataset.sliderId);
+        sl.addEventListener('input', () => {
+          const item = expressions.find(e => e.id === id);
+          if (!item) return;
+          const m = item.text.trim().match(/^([a-zA-Z])\s*=/);
+          if (m) {
+            item.text = `${m[1]} = ${sl.value}`;
+            const inp = list.querySelector(`[data-input-id="${id}"]`);
+            if (inp) inp.value = item.text;
+            drawGraph();
+          }
+        });
+      });
+
+      list.querySelectorAll('[data-toggle-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = expressions.find(e => e.id === Number(btn.dataset.toggleId));
+          if (item) { item.visible = !item.visible; renderExprList(); drawGraph(); }
+        });
+      });
+
+      list.querySelectorAll('[data-del-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          expressions = expressions.filter(e => e.id !== Number(btn.dataset.delId));
+          if (!expressions.length) {
+            expressions.push({ id: nextExprId++, text: '', color: DESMOS_COLORS[0], visible: true, min: -10, max: 10 });
+          }
+          renderExprList();
+          drawGraph();
+        });
+      });
+    }
+
+    function updateRowLiveFeedback(id) {
+      // Lightweight live update for number readouts without stealing input focus
+      const item = expressions.find(e => e.id === id);
+      if (!item) return;
+      const params = getSliderParams();
+      const parsed = parseExpression(item, params);
+      const row = document.querySelector(`[data-expr-row="${id}"]`);
+      if (!row) return;
+      const oldReadout = row.querySelector('.live-readout');
+      if (parsed.kind === 'number') {
+        const disp = Math.abs(parsed.value) < 1e-12 ? '0' : Number(parsed.value.toPrecision(8)).toString();
+        if (oldReadout) oldReadout.textContent = `= ${disp}`;
+        else {
+          const div = document.createElement('div');
+          div.className = 'live-readout text-right text-xs mono font-bold text-slate-700 bg-slate-100 rounded px-2 py-0.5 mt-1';
+          div.textContent = `= ${disp}`;
+          row.querySelector('.flex-1').appendChild(div);
+        }
+      } else if (oldReadout) {
+        oldReadout.remove();
+      }
+    }
+
+    // Coordinate helpers
+    function toScreenX(x, w) { return w / 2 + (x - vp.cx) * vp.scale; }
+    function toScreenY(y, h) { return h / 2 - (y - vp.cy) * vp.scale; }
+    function toMathX(sx, w) { return (sx - w / 2) / vp.scale + vp.cx; }
+    function toMathY(sy, h) { return -(sy - h / 2) / vp.scale + vp.cy; }
+
+    function niceStep(pxPerUnit) {
+      const targetPx = 70;
+      const raw = targetPx / pxPerUnit;
+      const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+      const norm = raw / pow;
+      if (norm < 1.5) return 1 * pow;
+      if (norm < 3.5) return 2 * pow;
+      if (norm < 7.5) return 5 * pow;
+      return 10 * pow;
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(200, Math.floor(rect.width));
+      const h = Math.max(260, Math.floor(rect.height));
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    let lastIntersections = [];
+
+    function drawGraph() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w <= 0 || h <= 0) return;
+
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+
+      const xMin = toMathX(0, w), xMax = toMathX(w, w);
+      const yMin = toMathY(h, h), yMax = toMathY(0, h);
+      const step = niceStep(vp.scale);
+      const minor = step / 4;
+
+      // Grid lines
+      if (showGrid) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#f1f5f9';
+        ctx.beginPath();
+        for (let x = Math.floor(xMin / minor) * minor; x <= xMax; x += minor) {
+          const sx = toScreenX(x, w);
+          ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+        }
+        for (let y = Math.floor(yMin / minor) * minor; y <= yMax; y += minor) {
+          const sy = toScreenY(y, h);
+          ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.beginPath();
+        for (let x = Math.floor(xMin / step) * step; x <= xMax; x += step) {
+          const sx = toScreenX(x, w);
+          ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+        }
+        for (let y = Math.floor(yMin / step) * step; y <= yMax; y += step) {
+          const sy = toScreenY(y, h);
+          ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+        }
+        ctx.stroke();
+      }
+
+      // Main Axes
+      const axX = toScreenX(0, w);
+      const axY = toScreenY(0, h);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      if (axY >= 0 && axY <= h) { ctx.moveTo(0, axY); ctx.lineTo(w, axY); }
+      if (axX >= 0 && axX <= w) { ctx.moveTo(axX, 0); ctx.lineTo(axX, h); }
+      ctx.stroke();
+
+      // Axis tick labels
+      ctx.font = '11px Inter, system-ui, sans-serif';
+      ctx.fillStyle = '#475569';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (let x = Math.floor(xMin / step) * step; x <= xMax; x += step) {
+        if (Math.abs(x) < 1e-9) continue;
+        const sx = toScreenX(x, w);
+        const ly = Math.min(Math.max(axY + 5, 4), h - 16);
+        const lbl = Number(x.toPrecision(4)).toString();
+        ctx.fillText(lbl, sx, ly);
+      }
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let y = Math.floor(yMin / step) * step; y <= yMax; y += step) {
+        if (Math.abs(y) < 1e-9) continue;
+        const sy = toScreenY(y, h);
+        const lx = Math.min(Math.max(axX - 6, 28), w - 4);
+        const lbl = Number(y.toPrecision(4)).toString();
+        ctx.fillText(lbl, lx, sy);
+      }
+
+      // Plot expressions
+      const params = getSliderParams();
+      const explicitCurves = [];
+
+      expressions.forEach(exp => {
+        if (!exp.visible || !exp.text.trim()) return;
+        const parsed = parseExpression(exp, params);
+
+        if (parsed.kind === 'explicit') {
+          explicitCurves.push({ color: exp.color, evalY: parsed.evalY });
+          ctx.strokeStyle = exp.color;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          let started = false;
+          let prevSy = null;
+          const samples = Math.min(900, Math.max(400, w));
+          for (let i = 0; i <= samples; i++) {
+            const sx = (i / samples) * w;
+            const x = toMathX(sx, w);
+            let y;
+            try { y = parsed.evalY(x); } catch (e) { y = NaN; }
+            if (!Number.isFinite(y)) { started = false; prevSy = null; continue; }
+            const sy = toScreenY(y, h);
+            if (prevSy !== null && Math.abs(sy - prevSy) > h * 1.4) { started = false; }
+            if (!started) { ctx.moveTo(sx, sy); started = true; }
+            else { ctx.lineTo(sx, sy); }
+            prevSy = sy;
+          }
+          ctx.stroke();
+        } else if (parsed.kind === 'vertical') {
+          const sx = toScreenX(parsed.xVal, w);
+          ctx.strokeStyle = exp.color;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+          ctx.stroke();
+        } else if (parsed.kind === 'implicit') {
+          // Marching-squares style cell sign-change plot (fast & handles lines, circles, conics, inequalities!)
+          const res = parsed.op === '=' ? 4 : 6;
+          const cols = Math.ceil(w / res);
+          const rows = Math.ceil(h / res);
+          if (parsed.op === '=') {
+            ctx.fillStyle = exp.color;
+            for (let r = 0; r < rows; r++) {
+              const sy1 = r * res, sy2 = sy1 + res;
+              const y1 = toMathY(sy1, h), y2 = toMathY(sy2, h);
+              for (let c = 0; c < cols; c++) {
+                const sx1 = c * res, sx2 = sx1 + res;
+                const x1 = toMathX(sx1, w), x2 = toMathX(sx2, w);
+                let v00, v10, v01, v11;
+                try {
+                  v00 = parsed.evalF(x1, y1);
+                  v10 = parsed.evalF(x2, y1);
+                  v01 = parsed.evalF(x1, y2);
+                  v11 = parsed.evalF(x2, y2);
+                } catch (e) { continue; }
+                const s00 = v00 >= 0, s10 = v10 >= 0, s01 = v01 >= 0, s11 = v11 >= 0;
+                if (!(s00 === s10 && s10 === s01 && s01 === s11)) {
+                  ctx.fillRect(sx1, sy1, 2.4, 2.4);
+                }
+              }
+            }
+          } else {
+            ctx.fillStyle = exp.color + '26';
+            for (let r = 0; r < rows; r++) {
+              const sy = r * res + res / 2;
+              const y = toMathY(sy, h);
+              for (let c = 0; c < cols; c++) {
+                const sx = c * res + res / 2;
+                const x = toMathX(sx, w);
+                let v;
+                try { v = parsed.evalF(x, y); } catch (e) { continue; }
+                const ok = parsed.op === '<=' ? v <= 0 : parsed.op === '<' ? v < 0 : parsed.op === '>=' ? v >= 0 : v > 0;
+                if (ok) ctx.fillRect(c * res, r * res, res, res);
+              }
+            }
+          }
+        }
+      });
+
+      // Find approximate intersections between visible explicit curves
+      lastIntersections = [];
+      for (let i = 0; i < explicitCurves.length; i++) {
+        for (let j = i + 1; j < explicitCurves.length; j++) {
+          const f = explicitCurves[i].evalY;
+          const g = explicitCurves[j].evalY;
+          const steps = 280;
+          const dx = (xMax - xMin) / steps;
+          let prev = null;
+          for (let k = 0; k <= steps; k++) {
+            const x = xMin + k * dx;
+            let d;
+            try { d = f(x) - g(x); } catch (e) { d = NaN; }
+            if (!Number.isFinite(d)) { prev = null; continue; }
+            if (prev !== null && prev.d * d <= 0 && Math.abs(prev.d - d) < 1e4) {
+              // Bisection refine
+              let a = prev.x, b = x, da = prev.d;
+              for (let it = 0; it < 16; it++) {
+                const m = (a + b) / 2;
+                const dm = f(m) - g(m);
+                if (da * dm <= 0) b = m;
+                else { a = m; da = dm; }
+              }
+              const ix = (a + b) / 2;
+              const iy = f(ix);
+              if (Number.isFinite(iy)) {
+                lastIntersections.push({ x: ix, y: iy });
+              }
+            }
+            prev = { x, d };
+          }
+        }
+      }
+
+      // Draw intersection dots
+      lastIntersections.forEach(pt => {
+        const sx = toScreenX(pt.x, w);
+        const sy = toScreenY(pt.y, h);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      });
+
+      const intBar = document.getElementById('intersectBar');
+      if (lastIntersections.length > 0 && lastIntersections.length <= 4) {
+        intBar.classList.remove('hidden');
+        intBar.innerHTML = lastIntersections.map(pt =>
+          `<span class="px-2 py-0.5 rounded bg-slate-900/85 text-white text-[11px] mono">(${Number(pt.x.toFixed(2))}, ${Number(pt.y.toFixed(2))})</span>`
+        ).join('');
+      } else {
+        intBar.classList.add('hidden');
+      }
+    }
+
+    function loadQuestionIntoDesmos(q) {
+      expressions = q.desmosPresets.map((txt, i) => ({
+        id: nextExprId++,
+        text: txt,
+        color: DESMOS_COLORS[i % DESMOS_COLORS.length],
+        visible: true,
+        min: -12,
+        max: 12
+      }));
+      // Switch to Graphing tab
+      setCalcTab('graph');
+      renderExprList();
+      drawGraph();
+      showToast('Loaded helper expression into Desmos!');
+    }
+
+    // Pan & Zoom interactions
+    let dragging = false, dragStart = null, vpStart = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      dragStart = { x: e.clientX, y: e.clientY };
+      vpStart = { cx: vp.cx, cy: vp.cy };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      if (dragging) {
+        vp.cx = vpStart.cx - (e.clientX - dragStart.x) / vp.scale;
+        vp.cy = vpStart.cy + (e.clientY - dragStart.y) / vp.scale;
+        drawGraph();
+      } else {
+        const tip = document.getElementById('coordTooltip');
+        const mx = toMathX(sx, rect.width);
+        const my = toMathY(sy, rect.height);
+        tip.textContent = `(${mx.toFixed(2)}, ${my.toFixed(2)})`;
+        tip.classList.remove('hidden');
+      }
+    });
+    canvas.addEventListener('pointerup', () => { dragging = false; });
+    canvas.addEventListener('pointerleave', () => {
+      dragging = false;
+      document.getElementById('coordTooltip').classList.add('hidden');
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      vp.scale = Math.min(220, Math.max(4, vp.scale * factor));
+      drawGraph();
+    }, { passive: false });
+
+    function setCalcTab(mode) {
+      const gMode = document.getElementById('graphMode');
+      const sMode = document.getElementById('sciMode');
+      const tG = document.getElementById('calcTabGraph');
+      const tS = document.getElementById('calcTabSci');
+      if (mode === 'graph') {
+        gMode.classList.remove('hidden');
+        sMode.classList.add('hidden');
+        tG.className = 'px-2.5 py-0.5 text-xs font-semibold rounded bg-[#525252] text-white cursor-pointer';
+        tS.className = 'px-2.5 py-0.5 text-xs font-semibold rounded text-slate-300 hover:text-white cursor-pointer';
+        setTimeout(() => { resizeCanvas(); drawGraph(); }, 30);
+      } else {
+        gMode.classList.add('hidden');
+        sMode.classList.remove('hidden');
+        tS.className = 'px-2.5 py-0.5 text-xs font-semibold rounded bg-[#525252] text-white cursor-pointer';
+        tG.className = 'px-2.5 py-0.5 text-xs font-semibold rounded text-slate-300 hover:text-white cursor-pointer';
+      }
+    }
+
+    // Scientific Calculator setup
+    function evalSci(raw) {
+      let s = normalizeMathExpr(raw);
+      if (!s) return '0';
+      if (degMode) {
+        s = s.replace(/Math\.sin\(([^)]+)\)/g, 'Math.sin(($1)*Math.PI/180)');
+        s = s.replace(/Math\.cos\(([^)]+)\)/g, 'Math.cos(($1)*Math.PI/180)');
+        s = s.replace(/Math\.tan\(([^)]+)\)/g, 'Math.tan(($1)*Math.PI/180)');
+      }
+      try {
+        const val = new Function(`"use strict"; return (${s});`)();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          return Number(val.toPrecision(10)).toString();
+        }
+        return 'Error';
+      } catch (e) {
+        return 'Error';
+      }
+    }
+
+    function initScientific() {
+      const keys = [
+        'sin(', 'cos(', 'tan(', '(', ')',
+        'sqrt(', '^2', '^', 'pi', '⌫',
+        '7', '8', '9', '/', 'C',
+        '4', '5', '6', '*', 'log(',
+        '1', '2', '3', '-', 'ln(',
+        '0', '.', 'abs(', '+', '='
+      ];
+      const grid = document.getElementById('sciButtons');
+      const inp = document.getElementById('sciInput');
+      const out = document.getElementById('sciOutput');
+
+      grid.innerHTML = keys.map(k => {
+        const isEq = k === '=';
+        const isClr = k === 'C' || k === '⌫';
+        const cls = isEq ? 'bg-indigo-600 text-white hover:bg-indigo-700' :
+                    isClr ? 'bg-rose-100 text-rose-700 hover:bg-rose-200' :
+                    'bg-white text-slate-800 hover:bg-slate-200 border border-slate-200';
+        return `<button type="button" data-sci="${k}" class="py-2.5 rounded-lg text-sm font-bold mono cursor-pointer ${cls}">${k === '*' ? '×' : k === '/' ? '÷' : k}</button>`;
+      }).join('');
+
+      function runEval() {
+        const expr = inp.value.trim();
+        if (!expr) return;
+        const res = evalSci(expr);
+        out.textContent = res;
+        if (res !== 'Error') {
+          sciHistory.unshift({ expr, res });
+          if (sciHistory.length > 15) sciHistory.pop();
+          renderSciHist();
+        }
+      }
+
+      grid.querySelectorAll('[data-sci]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.sci;
+          if (k === 'C') { inp.value = ''; out.textContent = '0'; }
+          else if (k === '⌫') { inp.value = inp.value.slice(0, -1); }
+          else if (k === '=') { runEval(); }
+          else { inp.value += k; out.textContent = evalSci(inp.value); }
+        });
+      });
+
+      inp.addEventListener('input', () => {
+        out.textContent = inp.value.trim() ? evalSci(inp.value) : '0';
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') runEval();
+      });
+
+      document.getElementById('degRadBtn').addEventListener('click', (e) => {
+        degMode = !degMode;
+        e.currentTarget.textContent = degMode ? 'DEG' : 'RAD';
+        if (inp.value.trim()) out.textContent = evalSci(inp.value);
+      });
+
+      document.getElementById('clearSciHistBtn').addEventListener('click', () => {
+        sciHistory = [];
+        renderSciHist();
+      });
+    }
+
+    function renderSciHist() {
+      const h = document.getElementById('sciHistory');
+      if (!sciHistory.length) {
+        h.innerHTML = `<div class="p-3 text-slate-400 font-sans text-center">Calculations appear here.</div>`;
+        return;
+      }
+      h.innerHTML = sciHistory.map(item => `
+        <div class="px-3 py-2 flex items-center justify-between hover:bg-slate-50">
+          <span class="text-slate-600">${item.expr}</span>
+          <span class="font-bold text-indigo-700">= ${item.res}</span>
+        </div>
+      `).join('');
+    }
+
+    function initMathKeypad() {
+      const btns = ['x', 'y', 'a', '=', '^2', '^', 'sqrt(', 'abs(', 'pi', '(', ')', '/', '*', '-', '+', 'sin(', 'cos(', 'tan(', 'log(', 'ln('];
+      const grid = document.getElementById('keypadGrid');
+      grid.innerHTML = btns.map(b => `<button type="button" data-kp="${b}" class="py-1.5 rounded bg-white hover:bg-indigo-50 border border-slate-300 text-xs font-bold mono text-slate-800 cursor-pointer">${b === 'pi' ? 'π' : b === 'sqrt(' ? '√(' : b}</button>`).join('');
+      grid.querySelectorAll('[data-kp]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.kp;
+          if (!activeExprInput) {
+            activeExprInput = document.querySelector('#exprList input[data-input-id]');
+          }
+          if (activeExprInput) {
+            const start = activeExprInput.selectionStart ?? activeExprInput.value.length;
+            const end = activeExprInput.selectionEnd ?? activeExprInput.value.length;
+            activeExprInput.value = activeExprInput.value.slice(0, start) + val + activeExprInput.value.slice(end);
+            activeExprInput.focus();
+            activeExprInput.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        });
+      });
+    }
+
+    // =========================================================================
+    // 8. WIRE UP ALL EVENTS & INITIALIZE
+    // =========================================================================
+    document.getElementById('sectionFilter').addEventListener('change', (e) => {
+      applySectionFilter(e.target.value, true);
+      if (activeView !== 'practice') switchView('practice');
+    });
+    document.getElementById('tabPractice').addEventListener('click', () => switchView('practice'));
+    document.getElementById('tabConcepts').addEventListener('click', () => switchView('concepts'));
+    document.getElementById('backToPracticeBtn').addEventListener('click', () => switchView('practice'));
+    document.getElementById('practiceMissedBtn').addEventListener('click', () => {
+      applySectionFilter('MISSED', true);
+      switchView('practice');
+    });
+
+    document.getElementById('checkBtn').addEventListener('click', checkAnswer);
+    document.getElementById('nextBtn').addEventListener('click', nextQuestion);
+    document.getElementById('nextTopBtn').addEventListener('click', nextQuestion);
+    document.getElementById('prevBtn').addEventListener('click', prevQuestion);
+    document.getElementById('shuffleBtn').addEventListener('click', shuffleQuestions);
+    document.getElementById('moreQsBtn').addEventListener('click', () => {
+      const perDom = (currentSection === 'ALL' || currentSection === 'MISSED') ? 3 : 10;
+      addGeneratedBatch(perDom, true);
+      applySectionFilter(currentSection, false);
+    });
+    document.getElementById('desmosHintBtn').addEventListener('click', () => loadQuestionIntoDesmos(filteredQuestions[currentIdx]));
+
+    document.getElementById('timerToggleBtn').addEventListener('click', () => {
+      timerRunning = !timerRunning;
+      updateHeaderStats();
+      showToast(timerRunning ? 'Study timer resumed.' : 'Study timer paused.');
+    });
+
+    document.getElementById('streakBtn').addEventListener('click', () => {
+      const today = ensureTodayLog();
+      if (today.goalMet) openCelebrateModal(false);
+      else switchView('concepts');
+    });
+
+    // Settings Modal
+    const settingsModal = document.getElementById('settingsModal');
+    document.getElementById('openSettingsBtn').addEventListener('click', () => {
+      const today = ensureTodayLog();
+      document.getElementById('goalQuestionsInput').value = state.dailyGoalQuestions || 10;
+      document.getElementById('goalMinutesInput').value = state.dailyGoalMinutes || 15;
+      document.getElementById('settingsTodaySummary').textContent = `${today.questions} / ${state.dailyGoalQuestions || 10} questions • ${Math.floor(today.seconds / 60)}m ${today.seconds % 60}s studied`;
+      document.getElementById('resetConfirmRow').classList.add('hidden');
+      settingsModal.classList.remove('hidden');
+    });
+    document.getElementById('closeSettingsBtn').addEventListener('click', () => settingsModal.classList.add('hidden'));
+    document.querySelectorAll('.qgoal-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('goalQuestionsInput').value = btn.dataset.qgoalPreset;
+      });
+    });
+    document.querySelectorAll('.goal-preset').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('goalMinutesInput').value = btn.dataset.goalPreset;
+      });
+    });
+    document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+      const qVal = Math.max(1, Math.min(200, Number(document.getElementById('goalQuestionsInput').value) || 10));
+      const mVal = Math.max(1, Math.min(180, Number(document.getElementById('goalMinutesInput').value) || 15));
+      state.dailyGoalQuestions = qVal;
+      state.dailyGoalMinutes = mVal;
+      saveState();
+      updateHeaderStats();
+      settingsModal.classList.add('hidden');
+      showToast(`Daily goal set to ${qVal} questions!`);
+      checkGoalCompletion();
+    });
+    document.getElementById('previewCelebrateBtn').addEventListener('click', () => {
+      settingsModal.classList.add('hidden');
+      openCelebrateModal(true);
+    });
+    document.getElementById('resetProgressBtn').addEventListener('click', () => {
+      document.getElementById('resetConfirmRow').classList.remove('hidden');
+    });
+    document.getElementById('cancelResetBtn').addEventListener('click', () => {
+      document.getElementById('resetConfirmRow').classList.add('hidden');
+    });
+    document.getElementById('confirmResetBtn').addEventListener('click', () => {
+      state = defaultState();
+      saveState();
+      settingsModal.classList.add('hidden');
+      updateHeaderStats();
+      renderQuestion();
+      if (activeView === 'concepts') renderConceptsView();
+      showToast('All progress reset.');
+    });
+
+    // Celebrate modal
+    document.getElementById('closeCelebrateBtn').addEventListener('click', () => {
+      document.getElementById('celebrateModal').classList.add('hidden');
+    });
+
+    // Desmos Controls
+    document.getElementById('calcTabGraph').addEventListener('click', () => setCalcTab('graph'));
+    document.getElementById('calcTabSci').addEventListener('click', () => setCalcTab('sci'));
+    document.getElementById('toggleKeypadBtn').addEventListener('click', () => {
+      document.getElementById('mathKeypad').classList.toggle('hidden');
+      setTimeout(() => { resizeCanvas(); drawGraph(); }, 20);
+    });
+    document.getElementById('addExprBtn').addEventListener('click', () => {
+      expressions.push({
+        id: nextExprId++,
+        text: '',
+        color: DESMOS_COLORS[expressions.length % DESMOS_COLORS.length],
+        visible: true,
+        min: -10,
+        max: 10
+      });
+      renderExprList();
+      const inputs = document.querySelectorAll('#exprList input[data-input-id]');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+    document.getElementById('clearGraphBtn').addEventListener('click', () => {
+      expressions = [{ id: nextExprId++, text: '', color: DESMOS_COLORS[0], visible: true, min: -10, max: 10 }];
+      renderExprList();
+      drawGraph();
+    });
+    document.getElementById('zoomInBtn').addEventListener('click', () => {
+      vp.scale = Math.min(220, vp.scale * 1.25); drawGraph();
+    });
+    document.getElementById('zoomOutBtn').addEventListener('click', () => {
+      vp.scale = Math.max(4, vp.scale * 0.8); drawGraph();
+    });
+    document.getElementById('zoomHomeBtn').addEventListener('click', () => {
+      vp = { cx: 0, cy: 0, scale: 34 }; drawGraph();
+    });
+    document.getElementById('toggleGridBtn').addEventListener('click', (e) => {
+      showGrid = !showGrid;
+      e.currentTarget.textContent = showGrid ? 'Grid: On' : 'Grid: Off';
+      drawGraph();
+    });
+
+    // Keyboard shortcuts on Practice view (ignored while typing in an input)
+    document.addEventListener('keydown', (e) => {
+      if (activeView !== 'practice') return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const key = e.key.toLowerCase();
+      if (['a', 'b', 'c', 'd'].includes(key) && !answeredCurrent) {
+        const idx = key.charCodeAt(0) - 97;
+        const btn = document.querySelector(`[data-choice-idx="${idx}"]`);
+        if (btn) btn.click();
+      } else if (e.key === 'Enter' && selectedChoice && !answeredCurrent) {
+        checkAnswer();
+      } else if (key === 'n' && answeredCurrent) {
+        nextQuestion();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (activeView === 'practice') { resizeCanvas(); drawGraph(); }
+    });
+
+    // Boot: seed 20 extra generated hard problems so 40 are ready immediately
+    addGeneratedBatch(5, false);
+    filteredQuestions = [...QUESTIONS];
+    updateHeaderStats();
+    renderQuestion();
+    renderExprList();
+    initScientific();
+    initMathKeypad();
+    resizeCanvas();
+    drawGraph();
+    startTimerLoop();
+  </script>
+</body>
+</html>
