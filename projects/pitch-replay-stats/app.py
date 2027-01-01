@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 72
+VERSION = 73
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1314,6 +1314,165 @@ def rescue_dim_ball_chains(linked, candidates_per_frame):
                 out[k] = list(pt[1])
                 rescued.add(k)
     return out, rescued
+
+def rescue_gap_ball_chains(linked, candidates_per_frame):
+    """Rescue a ball chain inside a bracketed gap (v73).
+
+    On a real Veo clip the accepted ball ended at 459,246
+    at 5.0 s, was kicked left to dim candidates at 393,261
+    and 403,262, dribbled back right through 423,259 and a
+    dim 452,259, hid behind players for one frame, and the
+    next accepted point was 491,256 at 6.2 s. The bracket
+    bridge cannot take that gap: it only accepts candidates
+    near the straight line between the anchors, and this
+    ball sat up to 71 px off that line, so only one frame
+    qualified and the whole second was lost. The left
+    anchor itself only exists after the fast segment
+    rescue, which runs after bridging. The dim chain
+    rescue cannot take it either: it needs at least six
+    picks in eleven empty frames after a segment end, and
+    this gap is five frames closed by the next segment.
+
+    The rescue is anchored at both ends and narrow. It
+    runs after the fast and dim rescues, fills only empty
+    frames in a gap of three to six missing frames between
+    accepted points, and accepts only a chain that fills
+    all but at most one missing frame with at least three
+    picks and at least two dim picks, mean grass surround
+    at least 0.80, total path at least 100 px, and at
+    least one pick 30 px or more off the anchor line, so
+    it never duplicates the bridge with weaker evidence.
+    The first step may be a 70 px kick, later steps and
+    the closing step to the right anchor are at most
+    45 px per sampled frame, mean velocity change is at
+    most 35 with no single change over 95, so one kick
+    reversal is allowed but a zigzag fragment chain is
+    not. Candidates must score at least 1.6, have grass
+    surround at least 0.60, and be at most 11 by 8 px.
+    Air, weak, and held candidates do not rescue, and
+    positions are never invented. Returns the filled
+    points and the rescued frame set, like the other
+    rescues, so a rescued ball in the air keeps its real
+    image position with the pitch position clipped and
+    flagged approximate instead of being dropped.
+
+    Simulated on captured candidates before shipping: the
+    benchmark clip was unchanged, the second clip gained
+    exactly the four gap points, and a third clip gained
+    five points at 5.8 to 6.6 s where the ball rolled
+    right and was kicked upfield in the air, every new
+    point overlay checked on the ball.
+    """
+    out = [list(p) if p else None for p in linked]
+    n = len(out)
+    rescued = set()
+    i = 0
+    while i < n:
+        if not out[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and not out[j]:
+            j += 1
+        missing = j - i - 1
+        if j >= n or not 3 <= missing <= 6:
+            i = j
+            continue
+        start, end = out[i], out[j]
+
+        def deviation(k, pos):
+            frac = (k - i) / (j - i)
+            interp = [start[d] + (end[d] - start[d]) * frac
+                      for d in (0, 1)]
+            return math.dist(pos, interp)
+
+        start_pt = (i, tuple(start), 1.0, False, 0.0)
+        states = {(start_pt,): (0, 0.0, {})}
+        for k in range(i + 1, j):
+            opts = [c for c in candidates_per_frame[k]
+                    if not c.get("air") and not c.get("weak")
+                    and not c.get("held")
+                    and c.get("gf", 0.0) >= 0.60
+                    and c.get("w", 99.0) <= 11.0
+                    and c.get("h", 99.0) <= 8.0
+                    and c.get("score", 0.0) >= 1.6]
+            nxt = {}
+            for state, (picks, score, chosen) in states.items():
+                if state not in nxt or (picks, score) > nxt[state][:2]:
+                    nxt[state] = (picks, score, chosen)
+                for c in opts:
+                    last = state[-1]
+                    gap = k - last[0]
+                    step = math.dist(c["pos"], last[1])
+                    cap = 70.0 if picks == 0 else 45.0
+                    if gap > 2 or step > cap * gap:
+                        continue
+                    gain = c["score"] - 0.01 * step / gap
+                    if len(state) >= 2:
+                        prev = state[-2]
+                        v1 = [(last[1][d] - prev[1][d])
+                              / (last[0] - prev[0]) for d in (0, 1)]
+                        v2 = [(c["pos"][d] - last[1][d]) / gap
+                              for d in (0, 1)]
+                        gain -= 0.05 * math.hypot(
+                            v2[0] - v1[0], v2[1] - v1[1])
+                    pt = (k, tuple(c["pos"]), c["gf"],
+                          bool(c.get("dim")),
+                          deviation(k, c["pos"]))
+                    key = (state + (pt,))[-2:]
+                    val = (picks + 1, score + gain,
+                           {**chosen, k: pt})
+                    if key not in nxt or val[:2] > nxt[key][:2]:
+                        nxt[key] = val
+            states = nxt
+        best = None
+        for state, (picks, score, chosen) in states.items():
+            if picks < max(3, missing - 1):
+                continue
+            last = state[-1]
+            gap = j - last[0]
+            step = math.dist(end, last[1])
+            if gap > 2 or step > 45.0 * gap:
+                continue
+            total = score - 0.01 * step / gap
+            if len(state) >= 2:
+                prev = state[-2]
+                v1 = [(last[1][d] - prev[1][d])
+                      / (last[0] - prev[0]) for d in (0, 1)]
+                v2 = [(end[d] - last[1][d]) / gap
+                      for d in (0, 1)]
+                total -= 0.05 * math.hypot(v2[0] - v1[0],
+                                           v2[1] - v1[1])
+            pts = [chosen[k] for k in sorted(chosen)]
+            if sum(1 for pt in pts if pt[3]) < 2:
+                continue
+            if sum(pt[2] for pt in pts) / len(pts) < 0.80:
+                continue
+            if max(pt[4] for pt in pts) < 30.0:
+                continue
+            chain = [(i, start)] + [(pt[0], pt[1])
+                                     for pt in pts] + [(j, end)]
+            steps = [math.dist(b[1], a[1])
+                     for a, b in zip(chain, chain[1:])]
+            if sum(steps) < 100.0:
+                continue
+            velocities = [[(b[1][d] - a[1][d]) / (b[0] - a[0])
+                           for d in (0, 1)]
+                          for a, b in zip(chain, chain[1:])]
+            dvs = [math.hypot(b[0] - a[0], b[1] - a[1])
+                   for a, b in zip(velocities, velocities[1:])]
+            if dvs and (sum(dvs) / len(dvs) > 35.0
+                        or max(dvs) > 95.0):
+                continue
+            if best is None or (picks, total) > best[:2]:
+                best = (picks, total, chosen)
+        if best is not None:
+            for k, pt in best[2].items():
+                out[k] = list(pt[1])
+                rescued.add(k)
+        i = j
+    return out, rescued
+
 
 def audit_teleport_ball_points(points, candidates_per_frame):
     """Replace a single frame teleport point (v70).
@@ -12450,9 +12609,16 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     # is only visible here.
     linked_ball, dim_frames = rescue_dim_ball_chains(
         linked_ball, ball_candidates)
+    # Gap chain rescue (v73) runs last, when both anchors
+    # of a bracketed gap exist: the left anchor of the
+    # real gap only appears after the fast rescue, and
+    # the ball inside sat far off the anchor line where
+    # the bridge cannot accept it.
+    linked_ball, gap_frames = rescue_gap_ball_chains(
+        linked_ball, ball_candidates)
     air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
                   if c.get("air") and linked_ball[i] == c["pos"]}
-    air_frames |= rescued_frames | dim_frames
+    air_frames |= rescued_frames | dim_frames | gap_frames
     # Weak candidates (v64) only reach linked_ball through the
     # bridge, bracketed by accepted points. A ball held
     # overhead maps off the pitch under the ground homography,
