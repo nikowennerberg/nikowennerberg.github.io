@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 68
+VERSION = 69
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -519,6 +519,12 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
     a plausible jump: that is the same ball split by a deflection
     or occlusion, not a new segment. A quasi static held ball
     segment of mostly supported candidates is also exempt (v61).
+    Every segment, the first included, is audited against player
+    proximity over time (v69): a long, slow segment far from
+    every player is a background fragment drifting with the
+    camera pan, however strong its candidates score, unless it
+    is mostly supported, mostly airborne, or connects to an
+    accepted segment.
     Paths with fewer than three
     candidates are always dropped, so a single sock or line
     fragment never
@@ -608,21 +614,59 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
             for k in path:
                 blocked.add((nodes[k][0], nodes[k][1]))
             continue
+        first_f, first = nodes[path[0]][0], nodes[path[0]][2]["pos"]
+        last_f, last = nodes[path[-1]][0], nodes[path[-1]][2]["pos"]
+        connects = segment > 0 and any(
+            0 < abs(frame - end_f) <= 3
+            and math.dist(pos, end_pos) <= max_jump_px * abs(frame - end_f)
+            for frame, pos in ((first_f, first), (last_f, last))
+            for end_f, end_pos in accepted_ends)
+        # A held ball barely moves, so the displacement rule
+        # would reject it. A segment of at least six mostly
+        # supported candidates (v61 gate tag) is exempt: the
+        # temporal support is the evidence instead.
+        supported_seg = (len(path) >= 6 and sum(
+            1 for k in path if nodes[k][2].get("supported"))
+            >= len(path) * 0.6)
+        # Player proximity audit (v69). On a real clip the
+        # strongest segment extracted was a goal frame
+        # fragment: sixteen candidates, mean grass surround
+        # 0.89, mean score 3.23, net displacement 110 px as
+        # the camera panned, so it was taken first and no
+        # later segment rule ever saw it. What separates it
+        # from the real ball is where it sits over time:
+        # mean player distance 60 px and a slow drift of
+        # about 7 px per sampled frame, against 16 px for
+        # the real settled ball segment on the same clip.
+        # A long segment (at least six candidates) that
+        # stays far from players (mean player distance at
+        # least 50 px) and moves slowly (path length at
+        # most 12 px per sampled frame) is rejected and its
+        # candidates blocked, so the linker keeps looking.
+        # Three real cases are exempt. A held ball with an
+        # undetected holder is far and slow too, mean
+        # player distance 104 px on the benchmark clip, but
+        # it is mostly supported candidates. A ball in
+        # flight is far, mean 55 px there, but mostly air
+        # candidates and fast, about 37 px per frame. A
+        # segment connecting to an accepted segment is the
+        # same ball split by occlusion. Candidates with no
+        # gate evidence are not audited, for older callers.
+        air_seg = sum(1 for k in path
+                      if nodes[k][2].get("air")) >= len(path) * 0.6
+        path_len = sum(math.dist(nodes[path[k]][2]["pos"],
+                                 nodes[path[k + 1]][2]["pos"])
+                       for k in range(len(path) - 1))
+        if (len(path) >= 6 and not connects and not supported_seg
+                and not air_seg
+                and all("player_dist" in nodes[k][2] for k in path)
+                and sum(nodes[k][2]["player_dist"]
+                        for k in path) / len(path) >= 50.0
+                and path_len / max(last_f - first_f, 1) <= 12.0):
+            for k in path:
+                blocked.add((nodes[k][0], nodes[k][1]))
+            continue
         if segment > 0:
-            first_f, first = nodes[path[0]][0], nodes[path[0]][2]["pos"]
-            last_f, last = nodes[path[-1]][0], nodes[path[-1]][2]["pos"]
-            connects = any(
-                0 < abs(frame - end_f) <= 3
-                and math.dist(pos, end_pos) <= max_jump_px * abs(frame - end_f)
-                for frame, pos in ((first_f, first), (last_f, last))
-                for end_f, end_pos in accepted_ends)
-            # A held ball barely moves, so the displacement rule
-            # would reject it. A segment of at least six mostly
-            # supported candidates (v61 gate tag) is exempt: the
-            # temporal support is the evidence instead.
-            supported_seg = (len(path) >= 6 and sum(
-                1 for k in path if nodes[k][2].get("supported"))
-                >= len(path) * 0.6)
             # A ball that rolls into a crowd and settles at
             # feet barely displaces net, so the displacement
             # rule rejected its whole segment on a real clip
