@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 74
+VERSION = 75
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1717,6 +1717,57 @@ def sane_camera_step(homography, width, height, max_shift_frac=0.42):
                                - np.dot(pts[:, 1], np.roll(pts[:, 0], 1))))
     ratio = area(mapped) / max(area(corners[0]), 1.0)
     return 0.5 <= ratio <= 2.0
+
+
+def sane_camera_cumulative(homography, width, height):
+    """Sanity check for the composed camera transform (v75).
+
+    The per step check above is wrong for the composed transform:
+    a real Veo pan across a half plus a zoom out legitimately
+    shifts frame corners by more than a frame width and changes
+    mapped area by more than a factor of two. On the third real
+    clip that check started rejecting every full camera update
+    at about 8.4 s, leaving only translation only phase
+    correlation composed onto a perspective transform, whose
+    denominator then walked toward zero and threw pitch
+    positions thousands of pixels off. The composed transform
+    only has to stay finite, keep its orientation, keep a
+    plausible zoom scale, and keep its perspective denominator
+    away from zero across the frame.
+    """
+    if homography is None or not np.all(np.isfinite(homography)):
+        return False
+    h = np.asarray(homography, dtype=np.float64)
+    if h[2, 2] == 0:
+        return False
+    h = h / h[2, 2]
+    det = float(np.linalg.det(h[:2, :2]))
+    if det <= 0:
+        return False
+    scale = math.sqrt(det)
+    if not 0.12 <= scale <= 7.0:
+        return False
+    corners = [(0, 0), (width, 0), (width, height), (0, height)]
+    return all(h[2, 0] * x + h[2, 1] * y + 1.0 > 0.25 for x, y in corners)
+
+
+def blend_camera_similarity(current, target, weight=0.5):
+    """Blend two similarity camera transforms (v75).
+
+    Averaging the matrices and projecting the linear part back
+    to a uniform scale rotation keeps the result a similarity,
+    so a re-anchor correction cannot introduce shear or a
+    perspective term. Translation is averaged directly.
+    """
+    blended = (1.0 - weight) * np.asarray(current, dtype=np.float64) \
+        + weight * np.asarray(target, dtype=np.float64)
+    u, singular, vt = np.linalg.svd(blended[:2, :2])
+    rotation = u @ vt
+    if np.linalg.det(rotation) < 0:
+        u = u.copy(); u[:, -1] *= -1; rotation = u @ vt
+    blended[:2, :2] = float(np.mean(singular)) * rotation
+    blended[2] = [0.0, 0.0, 1.0]
+    return blended
 
 
 def detect_pass_events(frames):
@@ -12410,6 +12461,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             grass_low = np.array([max(0, hue - 30), max(22, sat - 85), 18])
             grass_high = np.array([min(179, hue + 30), 255, 255])
     current_homography = homography.copy(); camera_tracked = 0; camera_valid = False; last_ball = None
+    cam_similarity_mode = False
     ball_state = None; ball_vel = [0.0, 0.0]; ball_lost_s = 99.0; ball_found_frames = 0
 
     hog = None
@@ -12475,7 +12527,38 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             if h is None or inliers is None or int(inliers.sum()) < 14:
                 return None
             return h
-        if current_cam_h is not None and prev_desc is not None:
+        def match_similarity(query_kp, query_desc, train_kp, train_desc):
+            # Camera pan, tilt, and zoom between sampled frames is
+            # a similarity transform to a good approximation:
+            # uniform scale, rotation, translation (v75). Fitting
+            # a full eight degree of freedom homography per step
+            # let noisy perspective terms accumulate until the
+            # composed denominator crossed zero inside the frame
+            # and pitch positions exploded, even though every
+            # single step looked sane. A similarity has no
+            # perspective term to drift.
+            if query_desc is None or train_desc is None or len(query_kp) < 20 or len(train_kp) < 20:
+                return None, 0
+            matches = sorted(matcher.match(query_desc, train_desc), key=lambda m: m.distance)[:200]
+            if len(matches) < 18:
+                return None, 0
+            src_pts = np.float32([query_kp[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+            dst_pts = np.float32([train_kp[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
+            affine, inliers = cv2.estimateAffinePartial2D(
+                src_pts, dst_pts, method=cv2.RANSAC, ransacReprojThreshold=4.0)
+            if affine is None or inliers is None or int(inliers.sum()) < 14:
+                return None, 0
+            h = np.vstack([affine, [0.0, 0.0, 1.0]]).astype(np.float64)
+            return h, int(inliers.sum())
+        if current_cam_h is not None and prev_desc is not None and cam_similarity_mode:
+            step_h, _step_inliers = match_similarity(kp, desc, prev_kp, prev_desc)
+            if step_h is not None and sane_camera_step(step_h, width, height):
+                candidate_cam = current_cam_h @ step_h
+                if sane_camera_cumulative(candidate_cam, width, height):
+                    current_cam_h = candidate_cam
+                    current_homography = homography @ current_cam_h
+                    camera_valid = True; cam_updated = True
+        elif current_cam_h is not None and prev_desc is not None:
             step_h = match_homography(kp, desc, prev_kp, prev_desc)
             if step_h is not None and sane_camera_step(step_h, width, height):
                 candidate_cam = current_cam_h @ step_h
@@ -12483,15 +12566,79 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                     current_cam_h = candidate_cam
                     current_homography = homography @ current_cam_h
                     camera_valid = True; cam_updated = True
-        if not cam_updated and current_cam_h is None and ref_desc is not None:
+                else:
+                    # The composed homography has left the range
+                    # the per step sanity check was written for:
+                    # a real pan plus zoom out (v75). Continuing
+                    # with translation only phase correlation on
+                    # top of it walked its perspective denominator
+                    # to zero and threw pitch positions thousands
+                    # of pixels off on the third real clip, and
+                    # froze scale and rotation for the remaining
+                    # 126 of 175 frames. Switch to similarity
+                    # camera steps from here, re-anchored directly
+                    # to the calibration frame while that match is
+                    # still strong, or projected from the last
+                    # homography when it is not. A similarity has
+                    # no perspective term to explode.
+                    direct_h, direct_inliers = (None, 0)
+                    if ref_desc is not None:
+                        direct_h, direct_inliers = match_similarity(
+                            kp, desc, ref_kp, ref_desc)
+                    grid = np.array([[[x, y] for x in (width * 0.25, width * 0.5, width * 0.75)
+                                      for y in (height * 0.37, height * 0.65, height * 0.93)]],
+                                    dtype=np.float32)
+                    if direct_h is not None and direct_inliers >= 40 \
+                            and sane_camera_cumulative(direct_h, width, height) \
+                            and float(np.median(np.linalg.norm(
+                                cv2.perspectiveTransform(grid, candidate_cam)[0]
+                                - cv2.perspectiveTransform(grid, direct_h)[0],
+                                axis=1))) <= 160.0:
+                        current_cam_h = direct_h
+                    else:
+                        sim_step, _sim_inliers = match_similarity(
+                            kp, desc, prev_kp, prev_desc)
+                        projected = blend_camera_similarity(
+                            current_cam_h, current_cam_h, 0.5)
+                        current_cam_h = projected @ sim_step \
+                            if sim_step is not None else projected
+                    cam_similarity_mode = True
+                    current_homography = homography @ current_cam_h
+                    camera_valid = True; cam_updated = True
+        if current_cam_h is None and ref_desc is not None:
             first_h = match_homography(kp, desc, ref_kp, ref_desc)
             if first_h is not None and sane_camera_step(first_h, width, height, max_shift_frac=1.6):
                 current_cam_h = first_h
                 current_homography = homography @ current_cam_h
                 camera_valid = True; cam_updated = True
+        elif cam_similarity_mode and current_cam_h is not None and ref_desc is not None:
+            # Re-anchor drift correction (v75): sequential steps
+            # still accumulate scale error, about 20 percent by
+            # 9 s on the third real clip. When this frame still
+            # matches the calibration frame directly with at
+            # least 80 inliers and the direct transform roughly
+            # agrees with the sequential one (median grid
+            # disagreement at most 80 px, so a wrong repetitive
+            # line match cannot yank the map), blend halfway
+            # toward the direct transform. Once the camera pans
+            # far from calibration, direct inliers collapse and
+            # this stops firing on its own.
+            direct_h, direct_inliers = match_similarity(kp, desc, ref_kp, ref_desc)
+            if direct_h is not None and direct_inliers >= 80 \
+                    and sane_camera_cumulative(direct_h, width, height):
+                grid = np.array([[[x, y] for x in (width * 0.25, width * 0.5, width * 0.75)
+                                  for y in (height * 0.37, height * 0.65, height * 0.93)]],
+                                dtype=np.float32)
+                seq_grid = cv2.perspectiveTransform(grid, current_cam_h)[0]
+                direct_grid = cv2.perspectiveTransform(grid, direct_h)[0]
+                disagreement = float(np.median(np.linalg.norm(seq_grid - direct_grid, axis=1)))
+                if disagreement <= 80.0:
+                    current_cam_h = blend_camera_similarity(current_cam_h, direct_h, 0.5)
+                    current_homography = homography @ current_cam_h
+                    camera_valid = True; cam_updated = True
         if kp is not None and desc is not None:
             prev_kp, prev_desc = kp, desc
-        if not cam_updated and prev_gray is not None and current_cam_h is not None:
+        if not cam_updated and cam_similarity_mode and prev_gray is not None and current_cam_h is not None:
             # Optical flow style fallback: phase correlation gives the
             # camera translation between sampled frames when ORB line
             # matching fails, so trails still stick to the field.
@@ -12507,7 +12654,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                     camera_valid = True; cam_updated = True
             except cv2.error:
                 pass
-        if camera_valid:
+        if cam_updated:
             camera_tracked += 1
         # Detection ensemble: moving/non-green objects on the grass.
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
