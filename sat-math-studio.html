@@ -136,6 +136,9 @@
           <span>🔥</span>
           <span id="streakDisplay">0d</span>
         </button>
+        <button id="goalPillBtn" type="button" class="hidden md:flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg px-2.5 py-1 text-xs font-bold text-emerald-800 transition cursor-pointer" title="Target score goal and days to test day. Click to edit goals.">
+          <span id="goalPillText">Goal 1400</span>
+        </button>
       </div>
 
       <!-- Right: View Tabs + Goal Settings -->
@@ -309,6 +312,21 @@
 
     <!-- CONCEPTS & PROGRESS VIEW -->
     <section id="conceptsView" class="hidden p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+      <!-- Goals, Daily Ten, and streak banner -->
+      <div class="bg-white border-2 border-indigo-200 rounded-xl p-4 sm:p-5 shadow-sm">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <h2 class="text-base font-bold text-slate-900">My Goals</h2>
+          <button id="editGoalsBtn" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">Edit goals</button>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-3 text-center">
+          <div><div class="text-xs font-semibold text-slate-500">Target score</div><div id="goalTargetScore" class="text-2xl font-extrabold text-emerald-600">1400</div></div>
+          <div><div class="text-xs font-semibold text-slate-500">Test date</div><div id="goalTestDate" class="text-lg font-extrabold text-slate-900">Mar 6, 2027</div><div id="goalDaysLeft" class="text-xs text-slate-500">days remaining</div></div>
+          <div><div class="text-xs font-semibold text-slate-500">Daily Ten progress</div><div id="goalDailyProgress" class="text-2xl font-extrabold text-indigo-600">0 / 10</div></div>
+          <div><div class="text-xs font-semibold text-slate-500">Streak</div><div id="goalStreak" class="text-2xl font-extrabold text-amber-600">0 days</div></div>
+        </div>
+        <div class="h-3 bg-slate-100 rounded-full overflow-hidden mt-3"><div id="goalDailyBar" class="h-full bg-indigo-500 rounded-full" style="width:0%"></div></div>
+        <p class="text-xs text-slate-500 mt-2">Goals, Daily Ten progress, and streak save in this browser, so use the same phone browser each time.</p>
+      </div>
       <!-- Summary KPI Row -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
@@ -402,6 +420,18 @@
             <input id="goalQuestionsInput" type="number" min="1" max="200" value="10" class="w-24 border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             <span class="text-sm text-slate-600">questions per day</span>
           </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-3">
+          <div>
+            <label for="targetScoreInput" class="block text-sm font-semibold text-slate-800 mb-1.5">Target Score Goal</label>
+            <input id="targetScoreInput" type="number" min="400" max="1600" step="10" value="1400" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="testDateInput" class="block text-sm font-semibold text-slate-800 mb-1.5">Test Date</label>
+            <input id="testDateInput" type="date" value="2027-03-06" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div id="goalCountdownText" class="col-span-2 text-xs text-slate-500"></div>
         </div>
 
         <div class="pt-3 border-t border-slate-100">
@@ -1321,6 +1351,8 @@
       return {
         dailyGoalQuestions: 10,
         dailyGoalMinutes: 15,
+        targetScore: 1400,
+        testDate: '2027-03-06',
         streakDays: 0,
         lastGoalDate: null,
         results: {}, // { [questionId]: { attempts: n, correct: n, lastStatus: 'correct'|'wrong' } }
@@ -1396,6 +1428,39 @@
       return state.streakDays || 0;
     }
 
+    function daysUntilTest() {
+      const raw = state.testDate || '2027-03-06';
+      const parts = String(raw).split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return null;
+      const test = new Date(parts[0], parts[1] - 1, parts[2]);
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.round((test - today) / 86400000);
+    }
+    function formatTestDate() {
+      const raw = state.testDate || '2027-03-06';
+      const parts = String(raw).split('-').map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return raw;
+      return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    function updateGoalsUI() {
+      const today = ensureTodayLog();
+      const qGoal = Math.max(1, state.dailyGoalQuestions || 10);
+      const target = state.targetScore || 1400;
+      const days = daysUntilTest();
+      const streak = computeCurrentStreak();
+      const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+      set('goalPillText', days === null ? `Goal ${target}` : `Goal ${target} · ${days}d to test`);
+      set('goalTargetScore', `${target}`);
+      set('goalTestDate', formatTestDate());
+      set('goalDaysLeft', days === null ? '' : (days > 1 ? `${days} days remaining` : days === 1 ? '1 day remaining' : days === 0 ? 'Test day is today' : 'Test date passed, set a new one'));
+      set('goalDailyProgress', `${today.questions} / ${qGoal}`);
+      set('goalStreak', `${streak} ${streak === 1 ? 'day' : 'days'}`);
+      set('goalCountdownText', days === null ? '' : `${days} days remaining to ${formatTestDate()} for a ${target} target.`);
+      const bar = document.getElementById('goalDailyBar');
+      if (bar) bar.style.width = `${Math.min(100, Math.round(100 * today.questions / qGoal))}%`;
+    }
+
     function updateHeaderStats() {
       const today = ensureTodayLog();
       const qGoal = Math.max(1, state.dailyGoalQuestions || 10);
@@ -1407,6 +1472,7 @@
       document.getElementById('goalRing').setAttribute('stroke-dashoffset', (circumference * (1 - pct)).toFixed(2));
       document.getElementById('timerIcon').textContent = timerRunning ? '||' : '▶';
       document.getElementById('streakDisplay').textContent = `${computeCurrentStreak()}d`;
+      updateGoalsUI();
     }
 
     function checkGoalCompletion() {
@@ -2622,14 +2688,22 @@
 
     // Settings Modal
     const settingsModal = document.getElementById('settingsModal');
-    document.getElementById('openSettingsBtn').addEventListener('click', () => {
+    function openSettings() {
       const today = ensureTodayLog();
       document.getElementById('goalQuestionsInput').value = state.dailyGoalQuestions || 10;
       document.getElementById('goalMinutesInput').value = state.dailyGoalMinutes || 15;
       document.getElementById('settingsTodaySummary').textContent = `${today.questions} / ${state.dailyGoalQuestions || 10} questions • ${Math.floor(today.seconds / 60)}m ${today.seconds % 60}s studied`;
       document.getElementById('resetConfirmRow').classList.add('hidden');
+      document.getElementById('targetScoreInput').value = state.targetScore || 1400;
+      document.getElementById('testDateInput').value = state.testDate || '2027-03-06';
+      updateGoalsUI();
       settingsModal.classList.remove('hidden');
-    });
+    }
+    document.getElementById('openSettingsBtn').addEventListener('click', openSettings);
+    const goalPillBtn = document.getElementById('goalPillBtn');
+    if (goalPillBtn) goalPillBtn.addEventListener('click', openSettings);
+    const editGoalsBtn = document.getElementById('editGoalsBtn');
+    if (editGoalsBtn) editGoalsBtn.addEventListener('click', openSettings);
     document.getElementById('closeSettingsBtn').addEventListener('click', () => settingsModal.classList.add('hidden'));
     document.querySelectorAll('.qgoal-preset').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2646,10 +2720,12 @@
       const mVal = Math.max(1, Math.min(180, Number(document.getElementById('goalMinutesInput').value) || 15));
       state.dailyGoalQuestions = qVal;
       state.dailyGoalMinutes = mVal;
+      state.targetScore = Math.max(400, Math.min(1600, Number(document.getElementById('targetScoreInput').value) || 1400));
+      state.testDate = document.getElementById('testDateInput').value || '2027-03-06';
       saveState();
       updateHeaderStats();
       settingsModal.classList.add('hidden');
-      showToast(`Daily goal set to ${qVal} questions!`);
+      showToast(`Goals saved. Daily Ten goal ${qVal}, target ${state.targetScore} by ${formatTestDate()}.`);
       checkGoalCompletion();
     });
     document.getElementById('previewCelebrateBtn').addEventListener('click', () => {

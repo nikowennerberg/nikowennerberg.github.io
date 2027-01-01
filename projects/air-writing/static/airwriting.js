@@ -1,4 +1,4 @@
-// Air Writing recognizer and pen tracking, version 15.
+// Air Writing recognizer and pen tracking, version 19.
 // Standalone: no sign language code. Input strokes are arrays of strokes,
 // each an array of {x,y} points in any scale, in screen coordinates
 // (left to right as the user sees them).
@@ -194,7 +194,7 @@
   // Normalize into a unit box. Aspect is square root compressed: a letter
   // drawn half as wide as tall lands at 0.71 of the box width instead of
   // 0.5, close to its template, while a plain I stays clearly narrow.
-  function normalizeStrokes(strokes) {
+  function normalizeStrokes(strokes, aspectPower) {
     var bb = bboxOf(strokes);
     if (!bb) return { strokes: [], aspect: 1, ink: 0, box: null };
     var w = Math.max(bb.w, 1e-6), h = Math.max(bb.h, 1e-6);
@@ -202,7 +202,7 @@
     var tw = Math.min(1.04, Math.sqrt(Math.min(aspect, 1.35)));
     var th = Math.min(1.04, Math.sqrt(Math.min(1 / aspect, 1.35)));
     if (aspect >= 1) { tw = Math.min(1.04, Math.sqrt(aspect)); th = 1 / tw > 1 ? 1 : Math.max(.62, 1 / Math.sqrt(aspect)); }
-    else { th = 1; tw = Math.max(.16, Math.sqrt(aspect)); }
+    else { th = 1; tw = Math.max(.16, Math.pow(aspect, aspectPower == null ? 0.5 : aspectPower)); }
     var norm = strokes.map(function (s) {
       return s.map(function (p) {
         return { x: (p.x - bb.minX) / w * tw + (1 - tw) / 2,
@@ -280,7 +280,7 @@
   // Synthetic check: all 26 template letters sheared by plus or minus
   // 0.25 now read correctly, up from 24 of 26 each way before.
   var DESKEW_SHEARS = [-0.24, -0.12, 0, 0.12, 0.24];
-  function scoreLetter(clean, shear) {
+  function scoreLetter(clean, shear, aspectPower) {
     var bb = bboxOf(clean);
     var cy = bb ? bb.cy : 0;
     var shifted = shear === 0 ? clean : clean.map(function (stroke) {
@@ -288,10 +288,10 @@
         return { x: pt.x + shear * (cy - pt.y), y: pt.y };
       });
     });
-    var norm = normalizeStrokes(shifted);
+    var norm = normalizeStrokes(shifted, aspectPower);
     var pts = resample(norm.strokes, 110);
     if (pts.length < 3) return null;
-    var penalty = 0.004 * Math.abs(shear) / 0.12;
+    var penalty = 0.004 * Math.abs(shear) / 0.12 + (aspectPower === 0.25 ? 0.004 : 0);
     return Object.keys(T).map(function (letter) {
       var best = 1e9;
       templateData[letter].forEach(function (tpl) {
@@ -309,13 +309,15 @@
     if (!clean.length) return [];
     var bestByLetter = {};
     DESKEW_SHEARS.forEach(function (shear) {
-      var rows = scoreLetter(clean, shear);
+     [0.5, 0.25].forEach(function (aspectPower) {
+      var rows = scoreLetter(clean, shear, aspectPower);
       if (!rows) return;
       rows.forEach(function (row) {
         if (bestByLetter[row.letter] === undefined ||
             row.distance < bestByLetter[row.letter])
           bestByLetter[row.letter] = row.distance;
       });
+     });
     });
     var scored = Object.keys(bestByLetter).map(function (letter) {
       return { letter: letter, distance: bestByLetter[letter] };
@@ -1738,7 +1740,7 @@
     gesture: gesture, fingerState: fingerState, PenController: PenController,
     coverPoint: coverPoint, screenPoint: screenPoint,
     PointSmoother: PointSmoother, interpolate: interpolate, Session: Session,
-    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 18
+    bboxOf: bboxOf, cleanStrokes: cleanStrokes, version: 19
   };
   if (typeof module !== "undefined" && module.exports) module.exports = global.AirWriting;
 })(typeof window !== "undefined" ? window : globalThis);

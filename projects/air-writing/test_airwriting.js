@@ -800,6 +800,6 @@ check('ambiguity empty safe', AW.letterAmbiguity([]).margin === null);
         AW.letterPaceVariability(['x', NaN, null]).meanGapMs ===
           null);
 })();
-check('version bumped', AW.version === 18);
+check('version bumped', AW.version === 19);
 console.log(fail ? ('FAILURES ' + fail) : 'ALL AIR WRITING TESTS PASS');
 process.exit(fail ? 1 : 0);
