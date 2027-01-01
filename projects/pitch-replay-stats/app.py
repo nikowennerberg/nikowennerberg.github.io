@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 67
+VERSION = 68
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -528,6 +528,9 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
     """
     n = len(candidates_per_frame)
     chosen = [None] * n
+    # Value per candidate of the segment that claimed each
+    # frame (v68), for the frame conflict rule below.
+    chosen_density = [-1e9] * n
     # Blocked candidates, as (frame, index in frame). Blocking a
     # whole frame (v60) threw away the real ball candidate in a
     # frame just because a rejected segment had used a different
@@ -620,16 +623,46 @@ def link_ball_candidates(candidates_per_frame, max_jump_px=70.0):
             supported_seg = (len(path) >= 6 and sum(
                 1 for k in path if nodes[k][2].get("supported"))
                 >= len(path) * 0.6)
-            if not connects and not supported_seg and (len(path) < 4
-                                 or math.dist(first, last) < 60.0):
+            # A ball that rolls into a crowd and settles at
+            # feet barely displaces net, so the displacement
+            # rule rejected its whole segment on a real clip
+            # and blocked its candidates for good (v68): nine
+            # strong candidates over 2.6 s, net displacement
+            # 41 px. A long segment of strong candidates
+            # (mean grass surround at least 0.85) staying near
+            # players (mean player distance at most 30 px,
+            # from the gate) is exempt, like the supported
+            # held segment above. A pitch marking segment
+            # far from players, or a weak surround fragment
+            # chain near them, still fails. Candidates with
+            # no gate evidence do not get the exemption.
+            near_seg = (len(path) >= 6
+                        and sum(nodes[k][2].get("gf", 0.0)
+                                for k in path) / len(path) >= 0.85
+                        and sum(nodes[k][2].get("player_dist", 999.0)
+                                for k in path) / len(path) <= 30.0)
+            if not connects and not supported_seg and not near_seg \
+                    and (len(path) < 4
+                         or math.dist(first, last) < 60.0):
                 # Weak later segment, likely a marking. Block its
                 # candidates and keep looking for a real segment.
                 for k in path:
                     blocked.add((nodes[k][0], nodes[k][1]))
                 continue
+        # Frame conflicts go to the segment with the higher
+        # value per candidate (v68), not to whichever segment
+        # was extracted last. Extraction order is by total
+        # value, which favours long segments, and last wins
+        # let a weak shoe segment overwrite the settled real
+        # ball segment frame by frame on a real clip once
+        # that segment was accepted. Value per candidate is
+        # the evidence density of the segment.
+        density = best_val / max(len(path), 1)
         for k in path:
             frame_i, cand_i, cand = nodes[k]
-            chosen[frame_i] = list(cand["pos"])
+            if density >= chosen_density[frame_i]:
+                chosen[frame_i] = list(cand["pos"])
+                chosen_density[frame_i] = density
             blocked.add((frame_i, cand_i))
         accepted_ends.append((nodes[path[0]][0], nodes[path[0]][2]["pos"]))
         accepted_ends.append((nodes[path[-1]][0], nodes[path[-1]][2]["pos"]))
@@ -728,7 +761,8 @@ def bridge_ball_gaps(linked, candidates_per_frame):
             for state, (picks, score, chosen) in states.items():
                 choices = [(None, 0.0)] + [
                     ((k, tuple(c["pos"]), dist, c.get("gf", 1.0),
-                      bool(c.get("weak") or c.get("held"))),
+                      bool(c.get("weak") or c.get("held")
+                           or c.get("dim"))),
                      c.get("score", 0.0) - 0.04 * dist)
                     for dist, c in options[k]]
                 for pt, gain in choices:
@@ -791,7 +825,13 @@ def bridge_ball_gaps(linked, candidates_per_frame):
                 # A single missing frame between near identical
                 # brackets can still be the held ball when the
                 # one candidate has the held or weak shape and
-                # sits close to the line (v66). A normal shape
+                # sits close to the line (v66), or the settled
+                # ball when the candidate is dim: a ball at
+                # feet alternates normal and dim candidates
+                # frame to frame on a real clip, and the dim
+                # frame between two accepted normal points was
+                # lost (v68). Dim already requires grass
+                # surround at least 0.80. A normal shape
                 # candidate there is the repeating fragment the
                 # v63 guard removed, so it stays rejected.
                 single_ok = (missing == 1 and picks == 1
