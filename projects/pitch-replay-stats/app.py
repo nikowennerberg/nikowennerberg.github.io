@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 75
+VERSION = 76
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -12007,8 +12007,64 @@ def suppress_duplicates(detections):
     return kept
 
 
+def track_velocity(points, max_points=6, max_span_s=2.0,
+                   max_speed=11.0):
+    """Smoothed velocity over the last few points of a track.
+
+    Detection feet points jitter by metres under a stretched
+    calibration, so a velocity from the last two points mostly
+    points at noise. Displacement over the last six points
+    (span capped at two seconds so slow sampled full matches
+    do not average over a whole run) is steadier, and on real
+    Veo clips it kept one player on one track through
+    crossings far better than the last step did (v76).
+    """
+    pts = points[-max_points:]
+    while len(pts) > 2 and pts[-1]["t"] - pts[0]["t"] > max_span_s:
+        pts = pts[1:]
+    if len(pts) < 2:
+        return [0.0, 0.0]
+    span = pts[-1]["t"] - pts[0]["t"]
+    if span <= 0:
+        return [0.0, 0.0]
+    vel = [(pts[-1]["pos"][k] - pts[0]["pos"][k]) / span
+           for k in (0, 1)]
+    speed = math.hypot(*vel)
+    if speed > max_speed:
+        vel = [v / speed * max_speed for v in vel]
+    return vel
+
+
+def track_velocity_regression(points, max_points=6, max_speed=9.0):
+    """Least squares velocity over the last few points.
+
+    Used when stitching fragments: the end of a track is
+    often a partial blob as the player is occluded, so the
+    endpoint displacement is biased. The fitted slope over
+    the last six points is not (v76).
+    """
+    pts = points[-max_points:]
+    if len(pts) < 2 or pts[-1]["t"] - pts[0]["t"] < 0.15:
+        return [0.0, 0.0]
+    times = np.array([q["t"] - pts[0]["t"] for q in pts])
+    vel = [float(np.polyfit(times,
+                            [q["pos"][k] for q in pts], 1)[0])
+           for k in (0, 1)]
+    speed = math.hypot(*vel)
+    if speed > max_speed:
+        vel = [v / speed * max_speed for v in vel]
+    return vel
+
+
 def stitch_tracks(tracks):
-    """Join track fragments from the same player after brief occlusions."""
+    """Join track fragments from the same player after brief occlusions.
+
+    V76: the end velocity is a regression over the last six
+    points, and the prediction is damped to half the gap. A
+    player hidden for several seconds rarely holds a sprint
+    line, so full extrapolation overshoots and the fragment
+    either fails to join or joins the wrong player.
+    """
     tracks = [dict(t, points=sorted(t["points"], key=lambda q: q["t"])) for t in tracks if len(t["points"]) >= 3]
     changed = True
     while changed:
@@ -12018,20 +12074,14 @@ def stitch_tracks(tracks):
             if not a["points"]:
                 continue
             end = a["points"][-1]
-            vel = [0.0, 0.0]
-            if len(a["points"]) >= 2:
-                prev = a["points"][-2]; dt = max(0.1, end["t"] - prev["t"])
-                vel = [(end["pos"][k] - prev["pos"][k]) / dt for k in (0, 1)]
-                speed = math.hypot(*vel)
-                if speed > 9:
-                    vel = [v / speed * 9 for v in vel]
+            vel = track_velocity_regression(a["points"])
             for b in tracks:
                 if a is b or not b["points"]:
                     continue
                 start = b["points"][0]; gap = start["t"] - end["t"]
                 if not (0.2 <= gap <= 8.0):
                     continue
-                predicted = [end["pos"][k] + vel[k] * gap for k in (0, 1)]
+                predicted = [end["pos"][k] + vel[k] * gap * 0.5 for k in (0, 1)]
                 dist = math.dist(predicted, start["pos"])
                 if dist > max(4.0, gap * 5.0):
                     continue
@@ -12801,26 +12851,28 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         t = round(frame_no / fps, 2)
         active = [tr for tr in active if t - tr["points"][-1]["t"] <= 6.0]
         # Global greedy matching: closest detection-track pairs first, with
-        # velocity prediction and a small jersey colour bonus. This reduces
-        # identity swaps when players cross.
+        # smoothed velocity prediction (v76, last six points, not
+        # the last noisy step) and a jersey colour term strong enough to
+        # matter when players cross. Colour is the median of the last
+        # eight samples, sampled every third point, so the appearance
+        # model follows the player instead of averaging the whole clip.
+        # On real Veo clips this halved the share of points whose colour
+        # sits far from their own track median, the signature of an
+        # identity swap to the other team.
         pairs = []
         for di, det in enumerate(detections):
             for track in active:
                 last = track["points"][-1]
-                predicted = last["pos"]
-                if len(track["points"]) >= 2:
-                    prev = track["points"][-2]; dt = max(0.1, last["t"] - prev["t"])
-                    gap = min(2.0, t - last["t"])
-                    vx = (last["pos"][0] - prev["pos"][0]) / dt
-                    vy = (last["pos"][1] - prev["pos"][1]) / dt
-                    speed = math.hypot(vx, vy)
-                    if speed > 11:
-                        vx, vy = vx / speed * 11, vy / speed * 11
-                    predicted = [last["pos"][0] + vx * gap, last["pos"][1] + vy * gap]
+                vel = track_velocity(track["points"])
+                gap = min(2.0, t - last["t"])
+                predicted = [last["pos"][0] + vel[0] * gap,
+                             last["pos"][1] + vel[1] * gap]
                 dist = math.dist(predicted, det["pos"])
                 if track["colours"]:
-                    colour_dist = float(np.linalg.norm(np.array(det["colour"]) - np.median(track["colours"], axis=0)))
-                    dist += min(3.0, colour_dist / 90.0)
+                    colour_dist = float(np.linalg.norm(
+                        np.array(det["colour"])
+                        - np.median(track["colours"][-8:], axis=0)))
+                    dist += min(6.0, colour_dist / 30.0)
                 if dist < 14.0:
                     pairs.append((dist, di, track["id"]))
         pairs.sort()
@@ -12837,8 +12889,8 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                 best = {"id": next_id, "points": [], "colours": []}; next_id += 1
                 tracks.append(best); active.append(best)
             best["points"].append({"t": t, "pos": det["pos"]})
-            if len(best["colours"]) < 40 and len(best["points"]) % 10 == 1:
-                best["colours"].append(det["colour"])
+            if len(best["points"]) % 3 == 1:
+                best["colours"] = (best["colours"] + [det["colour"]])[-40:]
             frame_players.append({"track": best["id"], "pos": det["pos"], "box": det["box"]})
         sample_dt = step / fps
         predicted = None
