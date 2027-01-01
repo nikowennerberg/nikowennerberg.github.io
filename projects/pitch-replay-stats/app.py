@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 73
+VERSION = 74
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -1473,6 +1473,164 @@ def rescue_gap_ball_chains(linked, candidates_per_frame):
         i = j
     return out, rescued
 
+
+def rescue_throwin_ball_chains(linked, candidates_per_frame):
+    """Rescue a held throw in ball before its flight (v74).
+
+    On a real Veo clip the first accepted ball point was
+    531,228 at 4.6 s, the ball already thrown and moving
+    fast through 490,232. Before that it was held overhead
+    for a throw in from about 2.6 s: candidates at
+    656,246, a held 651,243, 646,243, 644,244, and a held
+    641,252, then the throw itself at 588,234. None of
+    that was accepted. The held candidates never join the
+    linker, the normal overhead candidates are too sparse
+    and too still to form a segment (five picks in nine
+    sampled frames, drifting 16 px with the holder and
+    the pan), and the single throw frame cannot extend
+    the fast segment backwards because extension walks
+    from segment ends with small steps. The whole throw
+    in, the one restart Veo marks as an event, was
+    invisible until the ball was already in flight.
+
+    The rescue works backwards from the flight and is
+    narrow. It runs after the gap chain rescue, fills
+    only empty frames, and needs all of: a segment start
+    whose next accepted point moves at least 20 px per
+    sampled frame, a strong normal candidate in the
+    empty frame right before it (score at least 2.0,
+    grass surround at least 0.80) 25 to 75 px away with
+    a velocity within 30 px per frame of the flight
+    velocity, and a held cluster ending one or two
+    frames before that throw candidate, 30 to 75 px per
+    frame away in the same direction again. The cluster
+    is a chain of at least four picks spanning at least
+    six sampled frames within twelve frames of the
+    throw, every pick within 35 px of the last pick,
+    steps at most 14 px per sampled frame, gaps at most
+    four frames, at least one held pick, mean grass
+    surround at least 0.70, candidates at most 11 by
+    8 px scoring at least 0.7. Weak and air candidates
+    do not rescue. A static sign or spare ball has no
+    held pick with grass around it and no aligned throw
+    step into a fast segment, so it stays out. Positions
+    are never invented: frames with no candidate stay
+    empty. Returns the filled points and the rescued
+    frame set, like the other rescues, so a ball held
+    overhead or in flight keeps its real image position
+    with the pitch position clipped and flagged
+    approximate instead of being dropped.
+
+    Simulated on captured candidates before shipping: the
+    benchmark clip and a third clip were unchanged, the
+    second clip gained exactly the five held points and
+    the throw frame, every new point overlay checked on
+    the ball overhead and then in flight.
+    """
+    out = [list(p) if p else None for p in linked]
+    n = len(out)
+    rescued = set()
+
+    def usable(c, min_gf, min_score):
+        return (not c.get("weak") and not c.get("air")
+                and c.get("gf", 0.0) >= min_gf
+                and c.get("score", 0.0) >= min_score
+                and c.get("w", 99.0) <= 11.0
+                and c.get("h", 99.0) <= 8.0)
+
+    for i in range(1, n):
+        if not out[i] or out[i - 1]:
+            continue
+        j = next((k for k in range(i + 1, min(n, i + 3))
+                  if out[k]), None)
+        if j is None:
+            continue
+        flight = [(out[j][d] - out[i][d]) / (j - i)
+                  for d in (0, 1)]
+        if math.hypot(*flight) < 20.0:
+            continue
+        best = None
+        for throw in candidates_per_frame[i - 1]:
+            if (throw.get("dim") or throw.get("held")
+                    or not usable(throw, 0.80, 2.0)):
+                continue
+            step = [out[i][d] - throw["pos"][d] for d in (0, 1)]
+            if not 25.0 <= math.hypot(*step) <= 75.0:
+                continue
+            if math.hypot(flight[0] - step[0],
+                          flight[1] - step[1]) > 30.0:
+                continue
+            for end in (i - 2, i - 3):
+                if end < 0 or out[end]:
+                    continue
+                for last_c in candidates_per_frame[end]:
+                    if not usable(last_c, 0.65, 0.7):
+                        continue
+                    release = [(throw["pos"][d]
+                                - last_c["pos"][d])
+                               / (i - 1 - end) for d in (0, 1)]
+                    if not 30.0 <= math.hypot(*release) <= 75.0:
+                        continue
+                    if math.hypot(step[0] - release[0],
+                                  step[1] - release[1]) > 30.0:
+                        continue
+                    # Best held cluster chain ending at
+                    # last_c, searched forward over the
+                    # twelve frames before the throw.
+                    states = {(): (0, 0.0, {})}
+                    for k in range(max(0, end - 12), end + 1):
+                        if out[k]:
+                            continue
+                        opts = [c for c in candidates_per_frame[k]
+                                if usable(c, 0.65, 0.7)
+                                and math.dist(c["pos"],
+                                              last_c["pos"]) <= 35.0
+                                and (k < end
+                                     or c["pos"] == last_c["pos"])]
+                        nxt = dict(states)
+                        for state, (picks, score, chosen) \
+                                in states.items():
+                            for c in opts:
+                                if state:
+                                    gap = k - state[-1][0]
+                                    if gap > 4 or math.dist(
+                                            c["pos"],
+                                            state[-1][1]) \
+                                            > 14.0 * gap:
+                                        continue
+                                pt = (k, tuple(c["pos"]), c["gf"],
+                                      bool(c.get("held")))
+                                key = (state + (pt,))[-1:]
+                                val = (picks + 1,
+                                       score + c["score"],
+                                       {**chosen, k: pt})
+                                if key not in nxt \
+                                        or val[:2] > nxt[key][:2]:
+                                    nxt[key] = val
+                        states = nxt
+                    for picks, score, chosen in states.values():
+                        if end not in chosen or picks < 4:
+                            continue
+                        chain = [chosen[k] for k in sorted(chosen)]
+                        if chain[-1][0] - chain[0][0] < 6:
+                            continue
+                        if not any(pt[3] for pt in chain):
+                            continue
+                        if sum(pt[2] for pt in chain) \
+                                / len(chain) < 0.70:
+                            continue
+                        total = (picks, score + throw["score"])
+                        if best is None or total > best[0]:
+                            best = (total, throw, chosen)
+        if best is not None:
+            _, throw, chosen = best
+            for k, pt in chosen.items():
+                if not out[k]:
+                    out[k] = list(pt[1])
+                    rescued.add(k)
+            out[i - 1] = list(throw["pos"])
+            rescued.add(i - 1)
+    return out, rescued
 
 def audit_teleport_ball_points(points, candidates_per_frame):
     """Replace a single frame teleport point (v70).
@@ -12616,9 +12774,17 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     # the bridge cannot accept it.
     linked_ball, gap_frames = rescue_gap_ball_chains(
         linked_ball, ball_candidates)
+    # Throw in rescue (v74) runs last of all: it works
+    # backwards from a fast segment start, and on the
+    # real clip that segment only exists after the fast
+    # rescue. It sees raw candidates because the held
+    # overhead ball is never gated or linked.
+    linked_ball, throwin_frames = rescue_throwin_ball_chains(
+        linked_ball, ball_candidates)
     air_frames = {i for i, cands in enumerate(gated_ball) for c in cands
                   if c.get("air") and linked_ball[i] == c["pos"]}
-    air_frames |= rescued_frames | dim_frames | gap_frames
+    air_frames |= (rescued_frames | dim_frames
+                   | gap_frames | throwin_frames)
     # Weak candidates (v64) only reach linked_ball through the
     # bridge, bracketed by accepted points. A ball held
     # overhead maps off the pitch under the ground homography,
@@ -12650,7 +12816,15 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                 ball_found_frames += 1
             fr["ball"] = [round(float(mapped[0]), 2), round(float(mapped[1]), 2)]
             fr["ball_px"] = [round(float(cand_px[0]), 1), round(float(cand_px[1]), 1)]
-            fr.pop("ball_air", None)
+            if idx in throwin_frames:
+                # Held overhead or just thrown (v74): the
+                # pitch position is approximate even when
+                # it lands on the pitch, and possession
+                # and pass ownership must skip it, or a
+                # throw in reads as a pass.
+                fr["ball_air"] = True
+            else:
+                fr.pop("ball_air", None)
         elif idx in air_frames | weak_frames and np.all(np.isfinite(mapped)) \
                 and -200 <= mapped[0] <= PITCH_W + 200 \
                 and -200 <= mapped[1] <= PITCH_H + 200:
