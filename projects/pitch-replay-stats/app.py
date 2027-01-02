@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 80
+VERSION = 81
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -12093,6 +12093,15 @@ def stitch_tracks(tracks):
     player hidden for several seconds rarely holds a sprint
     line, so full extrapolation overshoots and the fragment
     either fails to join or joins the wrong player.
+
+    V81: the rejoin window is longer (12 s, was 8 s) so same
+    colour fragments the v80 association colour gate split
+    can rejoin after a long occlusion, but the stitch colour
+    gate is tighter (80, was 115) so the longer window does
+    not reopen identity swaps to the other team. On the real
+    clips this cut fragmentation on the long clip while the
+    colour swap signature fell on two clips and held on the
+    third.
     """
     tracks = [dict(t, points=sorted(t["points"], key=lambda q: q["t"])) for t in tracks if len(t["points"]) >= 3]
     changed = True
@@ -12108,7 +12117,7 @@ def stitch_tracks(tracks):
                 if a is b or not b["points"]:
                     continue
                 start = b["points"][0]; gap = start["t"] - end["t"]
-                if not (0.2 <= gap <= 8.0):
+                if not (0.2 <= gap <= 12.0):
                     continue
                 predicted = [end["pos"][k] + vel[k] * gap * 0.5 for k in (0, 1)]
                 dist = math.dist(predicted, start["pos"])
@@ -12117,7 +12126,7 @@ def stitch_tracks(tracks):
                 colour_penalty = 0.0
                 if a.get("colours") and b.get("colours"):
                     colour_penalty = float(np.linalg.norm(np.median(a["colours"], axis=0) - np.median(b["colours"], axis=0)))
-                    if colour_penalty > 115:
+                    if colour_penalty > 80:
                         continue
                 candidates.append((dist + colour_penalty / 60.0, id(a), id(b)))
         by_obj = {id(t): t for t in tracks}
@@ -12142,6 +12151,16 @@ def merge_overlapping_tracks(tracks):
     blobs can instead create a second track at the same time as the real
     player. If two tracks overlap in time, stay close on the pitch, and
     have similar colours, keep the longer one and drop the duplicate.
+
+    V81: duplicate tracks on the real clips often sit about
+    3 m from the real player in pitch coordinates, not under
+    the old 2.2 m line, so the closeness test is 3.5 m for at
+    least half the shared frames. The colour test is much
+    stricter in exchange (under 50, was under 120), so two
+    opponents marking each other, or two teammates who merely
+    stand near each other with different colour reads, are
+    not merged. Duplicate pairs fell on the two longer real
+    clips and held on the short clip.
     """
     tracks = [t for t in tracks if len(t.get("points", [])) >= 3]
     changed = True
@@ -12160,11 +12179,11 @@ def merge_overlapping_tracks(tracks):
                 if len(common) < 4:
                     continue
                 b_by_t = {round(q["t"], 2): q["pos"] for q in b["points"]}
-                close = sum(1 for t in common if math.dist(a_by_t[t], b_by_t[t]) < 2.2)
+                close = sum(1 for t in common if math.dist(a_by_t[t], b_by_t[t]) < 3.5)
                 colour_ok = True
                 if a.get("colours") and b.get("colours"):
-                    colour_ok = float(np.linalg.norm(np.median(a["colours"], axis=0) - np.median(b["colours"], axis=0))) < 120
-                if colour_ok and close >= max(4, 0.65 * len(common)):
+                    colour_ok = float(np.linalg.norm(np.median(a["colours"], axis=0) - np.median(b["colours"], axis=0))) < 50
+                if colour_ok and close >= max(4, 0.5 * len(common)):
                     drop.add(id(b)); changed = True
         tracks = [t for t in tracks if id(t) not in drop]
     return tracks
