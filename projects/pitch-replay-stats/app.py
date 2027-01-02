@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 79
+VERSION = 80
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -12965,7 +12965,16 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         # On real Veo clips this halved the share of points whose colour
         # sits far from their own track median, the signature of an
         # identity swap to the other team.
-        pairs = []
+        # V80 two stage association, ByteTrack style. Stage 1
+        # is colour gated: a detection whose jersey colour is
+        # far from the track median cannot join that track
+        # unless it is essentially at the predicted spot, so
+        # a crossing opponent cannot steal the identity.
+        # Stage 2 gives unmatched detections a second chance
+        # against unmatched tracks only, at tight distance,
+        # so a poor colour read does not spawn a fragment
+        # when no better track claimed the detection.
+        stage1, stage2 = [], []
         for di, det in enumerate(detections):
             for track in active:
                 last = track["points"][-1]
@@ -12974,20 +12983,23 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                 predicted = [last["pos"][0] + vel[0] * gap,
                              last["pos"][1] + vel[1] * gap]
                 dist = math.dist(predicted, det["pos"])
+                colour_dist = 0.0
                 if track["colours"]:
                     colour_dist = float(np.linalg.norm(
                         np.array(det["colour"])
                         - np.median(track["colours"][-8:], axis=0)))
-                    dist += min(6.0, colour_dist / 30.0)
-                if dist < 14.0:
-                    pairs.append((dist, di, track["id"]))
-        pairs.sort()
+                cost = dist + min(6.0, colour_dist / 30.0)
+                if cost < 14.0 and not (colour_dist > 100 and dist > 2.5):
+                    stage1.append((cost, di, track["id"]))
+                elif dist < 4.0 and colour_dist < 160:
+                    stage2.append((cost, di, track["id"]))
         det_to_track, used_tracks = {}, set()
         track_by_id = {tr["id"]: tr for tr in active}
-        for dist, di, tid in pairs:
-            if di in det_to_track or tid in used_tracks:
-                continue
-            det_to_track[di] = track_by_id[tid]; used_tracks.add(tid)
+        for pairs in (sorted(stage1), sorted(stage2)):
+            for dist, di, tid in pairs:
+                if di in det_to_track or tid in used_tracks:
+                    continue
+                det_to_track[di] = track_by_id[tid]; used_tracks.add(tid)
         frame_players = []
         for di, det in enumerate(detections):
             best = det_to_track.get(di)
