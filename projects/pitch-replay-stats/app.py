@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 77
+VERSION = 78
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -12497,17 +12497,31 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
 
     # Median background: players move, so the median across the match is
     # mostly empty pitch. This is far faster than MOG2 on every frame.
-    cap = cv2.VideoCapture(str(path)); total = max(info["frames"], 1); samples = []
+    cap = cv2.VideoCapture(str(path)); total = max(info["frames"], 1); samples = []; colour_samples = []
     for i in range(41):
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * i / 40))
         ok, frame = cap.read()
         if ok:
-            samples.append(cv2.cvtColor(resized(frame), cv2.COLOR_BGR2GRAY))
+            _rf = resized(frame)
+            samples.append(cv2.cvtColor(_rf, cv2.COLOR_BGR2GRAY))
+            if i % 2 == 0:
+                colour_samples.append(_rf)
     cap.release()
     if not samples:
         raise ValueError("Could not read frames from that video.")
     background = np.median(np.stack(samples), axis=0).astype(np.uint8)
     background = cv2.GaussianBlur(background, (5, 5), 0)
+    # Colour median background (v78), blockwise to bound memory. A dark
+    # blue kit can match the grass in grayscale value while differing
+    # strongly in one colour channel, so max channel difference finds
+    # slow players the grayscale background misses.
+    _stack = np.stack(colour_samples)
+    background_colour = np.empty_like(_stack[0])
+    for _r in range(0, _stack.shape[1], 60):
+        background_colour[_r:_r + 60] = np.median(
+            _stack[:, _r:_r + 60], axis=0).astype(np.uint8)
+    background_colour = cv2.GaussianBlur(background_colour, (5, 5), 0)
+    del _stack, colour_samples
 
     # Camera tracking: match each sampled frame back to the calibration
     # frame with ORB features from pitch lines and markings, so the
@@ -12540,6 +12554,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     tracks, active, frames_out, next_id = [], [], [], 1
     prev_gray = None; prev_gray_ball = None; prev_cam_h = None; current_cam_h = None
     ball_candidates = []; frame_homographies = []; prev_gray_native = None
+    gate_boxes_per_frame = []
     prev_kp = None; prev_desc = None
     frame_no = sampled = 0
     expected = max(1, total // step)
@@ -12729,12 +12744,26 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         green = cv2.inRange(hsv, grass_low, grass_high)
         field = cv2.morphologyEx(green, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
         non_green = cv2.bitwise_not(green)
-        bg_raw = cv2.absdiff(gray, background)
-        noise = float(np.median(bg_raw))
-        bg_thr = int(max(14, min(34, 14 + noise * 1.6)))
-        bg_diff = cv2.threshold(bg_raw, bg_thr, 255, cv2.THRESH_BINARY)[1]
+        # Two backgrounds, two box sets (v78). Player tracking adds
+        # the colour background for recall. The ball gate keeps the
+        # grayscale boxes, exactly as in v77: extra colour boxes
+        # around a player's feet gated out weak and held ball
+        # candidates (ball fell 48 to 33 on the first real clip in
+        # the v77 experiment), and loosening the gate annulus to
+        # recover them admitted sock segments as ball. Decoupling
+        # the gate from tracking box accuracy keeps the ball track
+        # identical while tracking gets the colour recall.
+        bg_raw_gray = cv2.absdiff(gray, background)
+        bg_raw_colour = np.max(cv2.absdiff(frame, background_colour), axis=2)
+        def bg_threshold(raw):
+            return int(max(14, min(34, 14 + float(np.median(raw)) * 1.6)))
+        bg_thr_gray = bg_threshold(bg_raw_gray)
+        bg_thr_colour = bg_threshold(bg_raw_colour)
         if prev_gray is None:
-            frame_diff = bg_diff
+            frame_diff_gray = cv2.threshold(
+                bg_raw_gray, bg_thr_gray, 255, cv2.THRESH_BINARY)[1]
+            frame_diff_colour = cv2.threshold(
+                bg_raw_colour, bg_thr_colour, 255, cv2.THRESH_BINARY)[1]
         else:
             aligned_prev = prev_gray
             if prev_cam_h is not None and current_cam_h is not None:
@@ -12746,20 +12775,17 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             diff_raw = cv2.absdiff(gray, aligned_prev)
             motion_noise = float(np.median(diff_raw))
             motion_thr = int(max(11, min(30, 11 + motion_noise * 2.0)))
-            frame_diff = cv2.threshold(diff_raw, motion_thr, 255, cv2.THRESH_BINARY)[1]
+            frame_diff_gray = frame_diff_colour = cv2.threshold(
+                diff_raw, motion_thr, 255, cv2.THRESH_BINARY)[1]
         prev_gray_ball = prev_gray
         prev_gray = gray; prev_cam_h = current_cam_h
-        # Players move relative to the pitch; pitch lines mostly cancel out
-        # after camera alignment. Keep non-green moving blobs only.
-        motion_mask = cv2.bitwise_and(non_green, frame_diff)
-        strong_bg = cv2.threshold(bg_raw, min(255, bg_thr + 12), 255, cv2.THRESH_BINARY)[1]
-        stationary_mask = cv2.bitwise_and(non_green, strong_bg)
-        mask = cv2.bitwise_or(motion_mask, cv2.morphologyEx(stationary_mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))
-        # Long dark shadows are usually low value and grass hued. Removing
-        # them reduces fake wide blobs beside players on sunny days.
+        # Players move relative to the pitch; pitch lines mostly
+        # cancel out after camera alignment. Keep non-green moving
+        # blobs, plus stationary blobs far from the background.
+        # Long dark shadows are usually low value and grass hued.
+        # Removing them reduces fake wide blobs beside players on
+        # sunny days.
         shadow = cv2.inRange(hsv, np.array([grass_low[0], 18, 0]), np.array([grass_high[0], 150, 68]))
-        mask = cv2.bitwise_and(mask, cv2.bitwise_not(cv2.dilate(shadow, np.ones((3, 3), np.uint8))))
-        mask = cv2.bitwise_and(mask, cv2.dilate(field, np.ones((9, 9), np.uint8)))
         # Long thin line paint only. A tall player also contains a
         # vertical kernel, so keep only line components that are thin
         # across their short side, never whole player blobs.
@@ -12776,104 +12802,147 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
         vert = thin_lines(cv2.morphologyEx(non_green, cv2.MORPH_OPEN,
                           cv2.getStructuringElement(cv2.MORPH_RECT, (1, 31))), False)
         line_mask = cv2.dilate(cv2.bitwise_or(horiz, vert), np.ones((3, 3), np.uint8))
-        mask = cv2.bitwise_and(mask, cv2.bitwise_not(line_mask))
-        # Remove long thin pitch lines: players are compact vertical blobs.
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 7)))
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        detections = []
-        min_area = max(16, width * height * 0.000028); max_area = width * height * 0.06
-        def add_detection(x, y, w, h, score):
-            # Plausible player size for where the feet are in the frame.
-            # Far players near the top are small, near players at the
-            # bottom are larger. Long shadows and sideline clutter often
-            # fail this shape test.
-            feet_y_frac = (y + h) / max(height, 1)
-            min_h = height * (0.008 + 0.014 * feet_y_frac)
-            max_h = height * (0.16 + 0.30 * feet_y_frac)
-            if h < min_h or h > max_h:
-                return
-            if w > h * 1.35:
-                return
-            # Shadow check inside the box: dark, grass hued pixels with
-            # low value are mostly shadow, not a jersey.
-            crop_hsv = hsv[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
-            if crop_hsv.size and h < 30 and w < 24:
-                white_frac = float(((crop_hsv[:, :, 1] < 85) & (crop_hsv[:, :, 2] > 175)).mean())
-                if white_frac > 0.5:
-                    return  # small round white blob: the ball, not a player
-            if crop_hsv.size:
-                shadow_px = ((crop_hsv[:, :, 2] < 62) &
-                             (crop_hsv[:, :, 0] >= grass_low[0]) &
-                             (crop_hsv[:, :, 0] <= grass_high[0]))
-                shadow_frac = float(shadow_px.mean())
-                if shadow_frac > 0.78:
+        def build_mask(sources, frame_diffs):
+            # sources: (background difference, threshold, strong
+            # offset) per background. Stationary evidence from any
+            # source counts, so tracking can union the grayscale and
+            # colour backgrounds while the gate uses grayscale alone.
+            frame_diff = frame_diffs[0]
+            for other in frame_diffs[1:]:
+                frame_diff = cv2.bitwise_or(frame_diff, other)
+            motion_mask = cv2.bitwise_and(non_green, frame_diff)
+            strong_bg = None
+            for bg_raw, bg_thr, strong_offset in sources:
+                strong = cv2.threshold(
+                    bg_raw, min(255, bg_thr + strong_offset),
+                    255, cv2.THRESH_BINARY)[1]
+                strong_bg = strong if strong_bg is None else                     cv2.bitwise_or(strong_bg, strong)
+            stationary_mask = cv2.bitwise_and(non_green, strong_bg)
+            mask = cv2.bitwise_or(motion_mask, cv2.morphologyEx(
+                stationary_mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))
+            mask = cv2.bitwise_and(mask, cv2.bitwise_not(
+                cv2.dilate(shadow, np.ones((3, 3), np.uint8))))
+            mask = cv2.bitwise_and(mask, cv2.dilate(field, np.ones((9, 9), np.uint8)))
+            mask = cv2.bitwise_and(mask, cv2.bitwise_not(line_mask))
+            # Remove long thin pitch lines: players are compact
+            # vertical blobs.
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE,
+                                    cv2.getStructuringElement(cv2.MORPH_RECT, (3, 7)))
+            return mask
+        def detections_from_mask(mask, hog_boxes):
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            detections = []
+            min_area = max(16, width * height * 0.000028); max_area = width * height * 0.06
+            def add_detection(x, y, w, h, score):
+                # Plausible player size for where the feet are in the frame.
+                # Far players near the top are small, near players at the
+                # bottom are larger. Long shadows and sideline clutter often
+                # fail this shape test.
+                feet_y_frac = (y + h) / max(height, 1)
+                min_h = height * (0.008 + 0.014 * feet_y_frac)
+                max_h = height * (0.16 + 0.30 * feet_y_frac)
+                if h < min_h or h > max_h:
                     return
-                score -= shadow_frac * 1.6
-            feet = np.array([[[x + w / 2, y + h]]], dtype=np.float32)
-            mapped = cv2.perspectiveTransform(feet, current_homography)[0][0]
-            # Six metres of slack past the lines (v77, was 18 by
-            # 12): wider slack admitted sideline coaches,
-            # background people beyond the far touchline, trees,
-            # signs, and goal frames, then clipped them onto the
-            # pitch edge as fake players. Six metres still covers
-            # a player taking a throw in and calibration error at
-            # the lines on the real benchmark clips.
-            if -6 <= mapped[0] <= PITCH_W + 6 and -6 <= mapped[1] <= PITCH_H + 6:
-                detections.append({"pos": [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
-                                           round(float(np.clip(mapped[1], 0, PITCH_H)), 2)],
-                                   "box": [int(x), int(y), int(w), int(h)], "score": round(float(score), 2),
-                                   "colour": jersey_colour(frame, int(x), int(y), int(w), int(h)).tolist()})
-        raw_boxes = []
-        for c in contours:
-            x, y, w, h = cv2.boundingRect(c); area = cv2.contourArea(c)
-            if not (min_area <= area <= max_area and h > height * 0.011):
-                continue
-            extent = area / max(1, w * h)
-            hull_area = cv2.contourArea(cv2.convexHull(c)) or 1
-            solidity = area / hull_area
-            aspect = h / max(w, 1)
-            if extent < 0.11 or solidity < 0.28:
-                continue
-            score = min(3.0, area / max(min_area, 1)) + min(1.5, aspect) + extent + solidity
-            if w > h * 1.45 and w > 54:
-                # Two players merged into one wide blob: split into halves.
-                raw_boxes.append([x, y, w // 2, h, score])
-                raw_boxes.append([x + w // 2, y, w - w // 2, h, score])
-            elif aspect > 0.52:
-                raw_boxes.append([x, y, w, h, score])
-        # Merge head, torso, and leg fragments stacked in one column.
-        raw_boxes.sort(key=lambda b: (b[0], b[1]))
-        merged_boxes = []
-        for box in raw_boxes:
-            merged = False
-            for other in merged_boxes:
-                overlap = max(0, min(box[0] + box[2], other[0] + other[2]) - max(box[0], other[0]))
-                vertical_gap = max(box[1] - (other[1] + other[3]), other[1] - (box[1] + box[3]))
-                if max(box[3], other[3]) < height * 0.07 and overlap > 0.65 * min(box[2], other[2]) and 0 <= vertical_gap < 0.25 * max(box[3], other[3]):
-                    x0, y0 = min(box[0], other[0]), min(box[1], other[1])
-                    x1 = max(box[0] + box[2], other[0] + other[2])
-                    y1 = max(box[1] + box[3], other[1] + other[3])
-                    other[:] = [x0, y0, x1 - x0, y1 - y0, max(box[4], other[4]) + 0.2]
-                    merged = True; break
-            if not merged:
-                merged_boxes.append(box)
-        for x, y, w, h, score in merged_boxes:
-            add_detection(x, y, w, h, score)
-        # HOG people detector as a second opinion on some frames. It helps
-        # on real footage when motion masks miss a standing player. It is
-        # not a neural network and it never replaces the motion ensemble.
+                if w > h * 1.35:
+                    return
+                # Shadow check inside the box: dark, grass hued pixels with
+                # low value are mostly shadow, not a jersey.
+                crop_hsv = hsv[max(0, int(y)):int(y + h), max(0, int(x)):int(x + w)]
+                if crop_hsv.size and h < 30 and w < 24:
+                    white_frac = float(((crop_hsv[:, :, 1] < 85) & (crop_hsv[:, :, 2] > 175)).mean())
+                    if white_frac > 0.5:
+                        return  # small round white blob: the ball, not a player
+                if crop_hsv.size:
+                    shadow_px = ((crop_hsv[:, :, 2] < 62) &
+                                 (crop_hsv[:, :, 0] >= grass_low[0]) &
+                                 (crop_hsv[:, :, 0] <= grass_high[0]))
+                    shadow_frac = float(shadow_px.mean())
+                    if shadow_frac > 0.78:
+                        return
+                    score -= shadow_frac * 1.6
+                feet = np.array([[[x + w / 2, y + h]]], dtype=np.float32)
+                mapped = cv2.perspectiveTransform(feet, current_homography)[0][0]
+                # Six metres of slack past the lines (v77, was 18 by
+                # 12): wider slack admitted sideline coaches,
+                # background people beyond the far touchline, trees,
+                # signs, and goal frames, then clipped them onto the
+                # pitch edge as fake players. Six metres still covers
+                # a player taking a throw in and calibration error at
+                # the lines on the real benchmark clips.
+                if -6 <= mapped[0] <= PITCH_W + 6 and -6 <= mapped[1] <= PITCH_H + 6:
+                    detections.append({"pos": [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
+                                               round(float(np.clip(mapped[1], 0, PITCH_H)), 2)],
+                                       "box": [int(x), int(y), int(w), int(h)], "score": round(float(score), 2),
+                                       "colour": jersey_colour(frame, int(x), int(y), int(w), int(h)).tolist()})
+            raw_boxes = []
+            for c in contours:
+                x, y, w, h = cv2.boundingRect(c); area = cv2.contourArea(c)
+                if not (min_area <= area <= max_area and h > height * 0.011):
+                    continue
+                extent = area / max(1, w * h)
+                hull_area = cv2.contourArea(cv2.convexHull(c)) or 1
+                solidity = area / hull_area
+                aspect = h / max(w, 1)
+                if extent < 0.11 or solidity < 0.28:
+                    continue
+                score = min(3.0, area / max(min_area, 1)) + min(1.5, aspect) + extent + solidity
+                if w > h * 1.45 and w > 54:
+                    # Two players merged into one wide blob: split into halves.
+                    raw_boxes.append([x, y, w // 2, h, score])
+                    raw_boxes.append([x + w // 2, y, w - w // 2, h, score])
+                elif aspect > 0.52:
+                    raw_boxes.append([x, y, w, h, score])
+            # Merge head, torso, and leg fragments stacked in one column.
+            raw_boxes.sort(key=lambda b: (b[0], b[1]))
+            merged_boxes = []
+            for box in raw_boxes:
+                merged = False
+                for other in merged_boxes:
+                    overlap = max(0, min(box[0] + box[2], other[0] + other[2]) - max(box[0], other[0]))
+                    vertical_gap = max(box[1] - (other[1] + other[3]), other[1] - (box[1] + box[3]))
+                    if max(box[3], other[3]) < height * 0.07 and overlap > 0.65 * min(box[2], other[2]) and 0 <= vertical_gap < 0.25 * max(box[3], other[3]):
+                        x0, y0 = min(box[0], other[0]), min(box[1], other[1])
+                        x1 = max(box[0] + box[2], other[0] + other[2])
+                        y1 = max(box[1] + box[3], other[1] + other[3])
+                        other[:] = [x0, y0, x1 - x0, y1 - y0, max(box[4], other[4]) + 0.2]
+                        merged = True; break
+                if not merged:
+                    merged_boxes.append(box)
+            for x, y, w, h, score in merged_boxes:
+                add_detection(x, y, w, h, score)
+            for hx, hy, hw, hh, hscore in hog_boxes:
+                add_detection(hx, hy, hw, hh, hscore)
+            return drop_overlay_detections(detections, width, height)
+        # HOG people detector as a second opinion on some frames. It
+        # helps on real footage when motion masks miss a standing
+        # player. It is not a neural network and it never replaces
+        # the motion ensemble. Run once; both box sets share it.
+        hog_boxes = []
         if hog is not None and sampled % 3 == 1:
             try:
-                hog_boxes, hog_weights = hog.detectMultiScale(
+                found_boxes, found_weights = hog.detectMultiScale(
                     frame, winStride=(8, 8), padding=(8, 8), scale=1.06)
-                for (hx, hy, hw, hh), weight in zip(hog_boxes, hog_weights):
+                for (hx, hy, hw, hh), weight in zip(found_boxes, found_weights):
                     if hh > height * 0.05 and float(weight) > 0.35:
-                        add_detection(int(hx), int(hy), int(hw), int(hh), 2.0 + float(weight))
+                        hog_boxes.append((int(hx), int(hy), int(hw), int(hh),
+                                          2.0 + float(weight)))
             except cv2.error:
                 pass
-        detections = suppress_duplicates(
-            drop_overlay_detections(detections, width, height))
+        # Colour stationary offset 18, above the grayscale 12: max
+        # channel difference fires on more background texture. On
+        # the real clips 12 fragmented the long clip (duplicate
+        # pairs 342, median duration 12.8 s) and 24 lost slow
+        # players (players per frame fell on every clip), so 18 is
+        # the middle setting that kept the recall gain.
+        colour_pre = detections_from_mask(
+            build_mask([(bg_raw_colour, bg_thr_colour, 18)], [frame_diff_colour]), hog_boxes)
+        detections = suppress_duplicates(colour_pre)
+        gate_boxes_per_frame.append([d["box"] for d in suppress_duplicates(
+            detections_from_mask(
+                build_mask([(bg_raw_gray, bg_thr_gray, 12)],
+                           [frame_diff_gray]),
+                hog_boxes))])
         t = round(frame_no / fps, 2)
         active = [tr for tr in active if t - tr["points"][-1]["t"] <= 6.0]
         # Global greedy matching: closest detection-track pairs first, with
@@ -12964,9 +13033,9 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
     # Fill ball positions the strict per frame detector missed with
     # the temporally linked candidate paths, where they map on
     # pitch. Weak candidates are gated by player proximity first,
-    # using the raw player boxes from the same sampled frames.
-    boxes_per_frame = [[p["box"] for p in fr["players"] if p.get("box")]
-                       for fr in frames_out]
+    # using the grayscale player boxes from the same sampled
+    # frames, not the colour tracking boxes (v78 decoupling).
+    boxes_per_frame = gate_boxes_per_frame
     gated_ball = gate_ball_candidates(ball_candidates, boxes_per_frame)
     # The bridge sees raw candidates, not gated ones: a ball at
     # head height inside a player box fails the proximity gate,
