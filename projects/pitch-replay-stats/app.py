@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 76
+VERSION = 77
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -11968,6 +11968,24 @@ def box_iou(a, b):
     return inter / max(1, aw * ah + bw * bh - inter)
 
 
+def drop_overlay_detections(detections, width, height):
+    """Drop detections centred in the bottom right overlay corner.
+
+    Veo exports carry a white watermark in the bottom right
+    corner, and camera alignment warps the previous frame, so
+    the fixed watermark reads as a moving non green blob and
+    was tracked as a stationary player on the touchline in
+    every real benchmark clip (v77). Broadcast score bugs sit
+    in the same corner. A real player whose box centre enters
+    this corner is dropped while there, usually only a leg
+    fragment of a foreground player whose torso box centre
+    stays above it, and stitching rejoins the track after.
+    """
+    return [d for d in detections
+            if not (d["box"][0] + d["box"][2] / 2 > 0.84 * width
+                    and d["box"][1] + d["box"][3] / 2 > 0.86 * height)]
+
+
 def suppress_duplicates(detections):
     """Keep the strongest detection when boxes overlap or map to one spot.
 
@@ -12794,7 +12812,14 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                 score -= shadow_frac * 1.6
             feet = np.array([[[x + w / 2, y + h]]], dtype=np.float32)
             mapped = cv2.perspectiveTransform(feet, current_homography)[0][0]
-            if -18 <= mapped[0] <= PITCH_W + 18 and -12 <= mapped[1] <= PITCH_H + 12:
+            # Six metres of slack past the lines (v77, was 18 by
+            # 12): wider slack admitted sideline coaches,
+            # background people beyond the far touchline, trees,
+            # signs, and goal frames, then clipped them onto the
+            # pitch edge as fake players. Six metres still covers
+            # a player taking a throw in and calibration error at
+            # the lines on the real benchmark clips.
+            if -6 <= mapped[0] <= PITCH_W + 6 and -6 <= mapped[1] <= PITCH_H + 6:
                 detections.append({"pos": [round(float(np.clip(mapped[0], 0, PITCH_W)), 2),
                                            round(float(np.clip(mapped[1], 0, PITCH_H)), 2)],
                                    "box": [int(x), int(y), int(w), int(h)], "score": round(float(score), 2),
@@ -12847,7 +12872,8 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
                         add_detection(int(hx), int(hy), int(hw), int(hh), 2.0 + float(weight))
             except cv2.error:
                 pass
-        detections = suppress_duplicates(detections)
+        detections = suppress_duplicates(
+            drop_overlay_detections(detections, width, height))
         t = round(frame_no / fps, 2)
         active = [tr for tr in active if t - tr["points"][-1]["t"] <= 6.0]
         # Global greedy matching: closest detection-track pairs first, with
