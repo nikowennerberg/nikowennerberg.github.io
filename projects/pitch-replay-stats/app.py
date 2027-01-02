@@ -25,7 +25,7 @@ BASE = Path(__file__).resolve().parent
 UPLOADS, DATA, OUTPUT = BASE / "uploads", BASE / "data", BASE / "output"
 UPLOADS.mkdir(exist_ok=True); DATA.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
 PITCH_W, PITCH_H = 105.0, 68.0
-VERSION = 78
+VERSION = 79
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
@@ -11986,7 +11986,7 @@ def drop_overlay_detections(detections, width, height):
                     and d["box"][1] + d["box"][3] / 2 > 0.86 * height)]
 
 
-def suppress_duplicates(detections):
+def suppress_duplicates(detections, strict=True):
     """Keep the strongest detection when boxes overlap or map to one spot.
 
     V8 is much stricter than v7. One player can produce a torso blob, a
@@ -11996,6 +11996,17 @@ def suppress_duplicates(detections):
     at 23 by score. The cap is a sanity limit, not a claim that 23 were
     really seen.
     """
+    # V79: stricter suppression for tracking boxes. The colour
+    # background (v78) raised recall and duplicates with it, so
+    # tracking now suppresses at IoU 0.10, containment 0.32,
+    # centre distance 0.75 of height, and 2.2 m pitch distance.
+    # The ball gate set keeps the old thresholds (strict=False)
+    # so the ball track cannot move when tracking boxes change,
+    # the same decoupling rule as v78.
+    iou_t = 0.10 if strict else 0.16
+    cont_t = 0.32 if strict else 0.42
+    centre_t = 0.75 if strict else 0.62
+    pos_t = 2.2 if strict else 1.7
     kept = []
     for det in sorted(detections, key=lambda d: -d.get("score", 0)):
         duplicate = False
@@ -12008,15 +12019,15 @@ def suppress_duplicates(detections):
             overlap_y = max(0, min(dy + dh, oy + oh) - max(dy, oy))
             containment = overlap_x * overlap_y / max(1, min(dw * dh, ow * oh))
             centre_dist = math.hypot(dcx - ocx, dcy - ocy)
-            if box_iou(det["box"], other["box"]) > 0.16:
+            if box_iou(det["box"], other["box"]) > iou_t:
                 duplicate = True; break
-            if containment > 0.42:
+            if containment > cont_t:
                 duplicate = True; break
-            if centre_dist < 0.62 * min(dh, oh):
+            if centre_dist < centre_t * min(dh, oh):
                 duplicate = True; break
             if overlap_x > 0.55 * min(dw, ow) and abs((dy + dh) - (oy + oh)) < 0.45 * min(dh, oh):
                 duplicate = True; break
-            if math.dist(det["pos"], other["pos"]) < 1.7:
+            if math.dist(det["pos"], other["pos"]) < pos_t:
                 duplicate = True; break
         if not duplicate:
             kept.append(det)
@@ -12942,7 +12953,7 @@ def analyse_video(path: Path, landmarks_norm: list[list[float]], progress=None, 
             detections_from_mask(
                 build_mask([(bg_raw_gray, bg_thr_gray, 12)],
                            [frame_diff_gray]),
-                hog_boxes))])
+                hog_boxes), strict=False)])
         t = round(frame_no / fps, 2)
         active = [tr for tr in active if t - tr["points"][-1]["t"] <= 6.0]
         # Global greedy matching: closest detection-track pairs first, with
